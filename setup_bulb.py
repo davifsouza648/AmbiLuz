@@ -11,8 +11,7 @@ import tinytuya
 from ambiluz import config
 from ambiluz.bulb import Bulb
 
-ROOT = config.ROOT
-DEVICES_JSON = ROOT / "devices.json"
+DEVICES_JSON = config.DEVICES_PATH
 
 B = "\033[1m"
 G = "\033[32m"
@@ -99,7 +98,8 @@ def test(cfg):
 
 
 def main():
-    os.chdir(ROOT)
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    os.chdir(config.DATA_DIR)
     print(f"{B}=== AmbiLuz · configuração da lâmpada ==={X}")
     cfg = config.load()
 
@@ -144,9 +144,9 @@ def main():
     config.save(cfg)
     if test(cfg):
         config.save(cfg)
-        print(f"\n{G}{B}Pronto!{X} Abra o AmbiLuz (💡 na barra de menus) e clique em Iniciar ambientação.")
+        print(f"\n{G}{B}Pronto!{X} Abra o AmbiLuz (💡 na barra de menus) e escolha Ligar.")
     else:
-        print("\nAs configurações foram salvas em config.json; você pode ajustar e rodar de novo.")
+        print(f"\nAs configurações foram salvas em {config.CONFIG_PATH}; você pode ajustar e rodar de novo.")
 
 
 if __name__ == "__main__":

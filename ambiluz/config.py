@@ -1,8 +1,15 @@
 import json
+import os
 from pathlib import Path
 
+# Pasta do código (dentro do AmbiLuz.app depois de instalado).
 ROOT = Path(__file__).resolve().parent.parent
-CONFIG_PATH = ROOT / "config.json"
+# Dados do usuário ficam fora do app, para sobreviverem a reinstalações.
+DATA_DIR = Path(os.environ.get("AMBILUZ_DATA") or Path.home() / "Library/Application Support/AmbiLuz")
+CONFIG_PATH = DATA_DIR / "config.json"
+DEVICES_PATH = DATA_DIR / "devices.json"
+CLOUD_PATH = DATA_DIR / "tinytuya.json"
+LOG_PATH = Path.home() / "Library/Logs/AmbiLuz.log"
 
 DEFAULTS = {
     "device_id": "",
@@ -23,12 +30,26 @@ DEFAULTS = {
 def load() -> dict:
     cfg = dict(DEFAULTS)
     if CONFIG_PATH.exists():
-        cfg.update(json.loads(CONFIG_PATH.read_text()))
+        try:
+            cfg.update(json.loads(CONFIG_PATH.read_text()))
+        except ValueError:
+            pass  # arquivo corrompido: segue com os padrões
     return cfg
 
 
 def save(cfg: dict):
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = CONFIG_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
+    os.chmod(tmp, 0o600)  # tem a chave local da lâmpada
+    tmp.replace(CONFIG_PATH)
+
+
+def update(**values):
+    """Grava só estas chaves, sem sobrescrever o que o assistente salvou enquanto o app rodava."""
+    cfg = load()
+    cfg.update(values)
+    save(cfg)
 
 
 def is_configured(cfg: dict) -> bool:

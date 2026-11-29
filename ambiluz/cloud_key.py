@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
-
 import tinytuya
 
 from . import config
@@ -30,10 +28,12 @@ def fetch_devices(access_id: str, secret: str, device_id: str = "", region: str 
 
 
 def save_results(region, access_id, secret, devs):
-    root = config.ROOT
-    (root / "devices.json").write_text(json.dumps(devs, indent=2, ensure_ascii=False))
-    (root / "tinytuya.json").write_text(json.dumps(
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    config.DEVICES_PATH.write_text(json.dumps(devs, indent=2, ensure_ascii=False))
+    config.CLOUD_PATH.write_text(json.dumps(
         {"apiKey": access_id, "apiSecret": secret, "apiRegion": region, "apiDeviceID": "scan"}, indent=2))
+    for f in (config.DEVICES_PATH, config.CLOUD_PATH):
+        f.chmod(0o600)
 
 
 def main(argv):
@@ -58,7 +58,7 @@ def main(argv):
         cfg["device_id"] = match["id"]
         cfg["local_key"] = match["key"]
         config.save(cfg)
-        print(f"Chave local salva em config.json para {match.get('name')!r}.")
+        print(f"Chave local salva em {config.CONFIG_PATH} para {match.get('name')!r}.")
     else:
         print("A lâmpada da rede não apareceu nessa conta. Ela foi adicionada no app Smart Life vinculado?")
         return 1

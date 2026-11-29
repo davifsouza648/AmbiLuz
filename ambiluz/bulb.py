@@ -37,10 +37,32 @@ class Bulb:
                 return self._connect_once()
             except ConnectionError:
                 if i == attempts - 1:
-                    raise
+                    break
                 time.sleep(2)
+        if self.ip == "Auto":
+            raise ConnectionError(self.last_error)
+        # O roteador pode ter dado outro IP para a lâmpada: procura pelo ID na rede.
+        saved_ip, self.ip = self.ip, "Auto"
+        try:
+            return self._connect_once()
+        except ConnectionError:
+            if self.ip == "Auto":
+                self.ip = saved_ip
+            raise
+
+    def _discover(self):
+        """Acha o IP (e o protocolo) da lâmpada pelo broadcast que ela manda na rede."""
+        found = tinytuya.find_device(self.device_id)
+        if not found.get("ip"):
+            self.last_error = "Não achei a lâmpada na rede. Ela está ligada e no mesmo Wi-Fi do Mac?"
+            raise ConnectionError(self.last_error)
+        self.ip = found["ip"]
+        if str(self.version).lower() == "auto" and found.get("version"):
+            self.version = float(found["version"])
 
     def _connect_once(self) -> dict:
+        if self.ip == "Auto":
+            self._discover()
         versions = VERSIONS_TO_TRY if str(self.version).lower() == "auto" else [float(self.version)]
         last = None
         for ver in versions:
