@@ -56,6 +56,11 @@ def led_hue(h: float) -> float:
     return float(np.interp(h % 360, _HUE_IN, _HUE_OUT)) % 360
 
 
+def screen_hue(h: float) -> float:
+    """O inverso de led_hue: a cor da lâmpada como ela aparece na tela."""
+    return float(np.interp(h % 360, _HUE_OUT, _HUE_IN)) % 360
+
+
 def smoothstep(e0, e1, x):
     t = min(1.0, max(0.0, (x - e0) / (e1 - e0)))
     return t * t * (3 - 2 * t)

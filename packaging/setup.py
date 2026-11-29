@@ -6,7 +6,7 @@ from setuptools import setup
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-VERSION = "2.0"
+VERSION = "2.2"
 
 setup(
     name="AmbiLuz",

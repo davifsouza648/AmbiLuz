@@ -22,7 +22,8 @@ POSITIONS = {
 }
 
 DEFAULTS = {
-    # id -> {type: tuya|wiz, name, ip, key, version, enabled, position}
+    # id -> {type: tuya|wiz, name, room, ip, key, version, enabled (segue o vídeo), position,
+    #        manual (luz fixa), video_cap (brilho no vídeo), name_user/room_user (editados à mão)}
     "lights": {},
     "profile": "rapida",
     "brightness_mode": "adaptive",   # adaptive | screen | fixed
@@ -30,7 +31,11 @@ DEFAULTS = {
     "sources": {"stremio": True, "players": True, "browsers": True, "fullscreen": False},
     "dark_off": True,
     "autostart": False,
+    "selected": None,                # lâmpada escolhida no menu
 }
+
+# luz fixa de cada lâmpada (lights[id]["manual"]): mode colour|white, h (0-360, na tela), s, kelvin, v
+MANUAL_DEFAULT = {"mode": "white", "h": 30.0, "s": 1.0, "kelvin": 2700, "v": 0.8}
 
 _lock = threading.RLock()
 
@@ -56,6 +61,9 @@ def load() -> dict:
         cfg = copy.deepcopy(DEFAULTS)
         cfg.update(disk)
         cfg["sources"] = {**DEFAULTS["sources"], **disk.get("sources", {})}
+        cfg.pop("manual", None)  # da 2.1, quando a luz manual era uma só para todas
+        for light in cfg["lights"].values():
+            light["manual"] = {**MANUAL_DEFAULT, **light.get("manual", {})}
         if _migrate(cfg):
             save(cfg)
         return cfg

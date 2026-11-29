@@ -25,9 +25,30 @@ def fetch_devices(access_id: str, secret: str, device_id: str = "", region: str 
             continue
         devs = c.getdevices()
         if isinstance(devs, list) and devs:
+            rooms = fetch_rooms(c, devs)
+            for d in devs:
+                d["room"] = rooms.get(d.get("id"), "")
             return reg, devs
         errors.append(f"{reg}: token ok, mas nenhum dispositivo ({devs})")
     raise RuntimeError("Não consegui listar os dispositivos:\n  " + "\n  ".join(map(str, errors)))
+
+
+def fetch_rooms(c, devs) -> dict:
+    """{device_id: nome do cômodo} das casas do app Smart Life. Vazio se a API não deixar."""
+    rooms = {}
+    try:
+        info = c.cloudrequest(f"/v1.0/devices/{devs[0]['id']}").get("result") or {}
+        homes = [h.get("home_id") for h in
+                 (c.cloudrequest(f"/v1.0/users/{info.get('uid')}/homes").get("result") or [])]
+        homes = [h for h in homes if h] or [info.get("owner_id")]
+        for home in filter(None, homes):
+            for room in (c.cloudrequest(f"/v1.0/homes/{home}/rooms").get("result") or {}).get("rooms", []):
+                devices = c.cloudrequest(f"/v1.0/homes/{home}/rooms/{room['room_id']}/devices").get("result")
+                for d in devices or []:
+                    rooms[d.get("id")] = room.get("name", "")
+    except Exception as e:  # cômodo é só enfeite: nunca atrapalha achar as lâmpadas
+        print(f"[AmbiLuz] não consegui ler os cômodos: {e!r}", flush=True)
+    return rooms
 
 
 def link_account(access_id: str, secret: str) -> dict:

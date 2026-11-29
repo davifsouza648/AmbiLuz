@@ -7,6 +7,7 @@ import time
 import tinytuya
 
 VERSIONS_TO_TRY = [3.5, 3.4, 3.3, 3.1]
+KELVIN_MIN, KELVIN_MAX = 2700, 6500   # faixa de branco da maioria das lâmpadas Tuya
 
 
 class Bulb:
@@ -122,6 +123,55 @@ class Bulb:
     def set_power(self, on: bool):
         with self.lock:
             self.dev.set_value("20" if self.kind == "B" else "1", bool(on), nowait=True)
+
+    # ---------- controle manual ----------
+    def state(self) -> dict:
+        """Estado atual: {on, mode: colour|white|scene, h, s, v, kelvin} (matiz do LED)."""
+        with self.lock:
+            st = self.dev.status()
+        if not (isinstance(st, dict) and "dps" in st):
+            raise ConnectionError(f"{self.name}: {st}")
+        return self.parse(st["dps"])
+
+    def parse(self, dps: dict) -> dict:
+        b = self.kind == "B"
+        power, mode, bright, temp, colour = ("20", "21", "22", "23", "24") if b else ("1", "2", "3", "4", "5")
+        out = {"on": bool(dps.get(power, True)), "mode": dps.get(mode)}
+        try:
+            if out["mode"] == "white":
+                hi = 1000 if b else 255  # o inverso de set_white
+                out["v"] = min(1.0, int(dps.get(bright, hi)) / hi)
+                t = int(dps.get(temp, 0)) / (1000 if b else 255)
+                out["kelvin"] = int(KELVIN_MIN + t * (KELVIN_MAX - KELVIN_MIN))
+            elif out["mode"] == "colour" and dps.get(colour):
+                c = dps[colour]
+                if b:
+                    out.update(h=int(c[0:4], 16), s=int(c[4:8], 16) / 1000, v=int(c[8:12], 16) / 1000)
+                else:
+                    out.update(h=int(c[6:10], 16), s=int(c[10:12], 16) / 255, v=int(c[12:14], 16) / 255)
+            else:
+                out["mode"] = "scene"
+        except (TypeError, ValueError):
+            out["mode"] = "scene"
+        return out
+
+    def set_colour(self, h, s, v):
+        """Acende já no modo colorido, com esta cor (um comando só)."""
+        dp, val = self.payload(h, s, v)
+        power, mode = ("20", "21") if self.kind == "B" else ("1", "2")
+        with self.lock:
+            self.dev.set_multiple_values({power: True, mode: "colour", dp: val}, nowait=True)
+
+    def set_white(self, v, kelvin):
+        """Luz branca: v de 0 a 1, kelvin de KELVIN_MIN (quente) a KELVIN_MAX (fria)."""
+        t = max(0.0, min(1.0, (kelvin - KELVIN_MIN) / (KELVIN_MAX - KELVIN_MIN)))
+        v = max(0.0, min(1.0, v))
+        if self.kind == "B":
+            data = {"20": True, "21": "white", "22": max(10, int(v * 1000)), "23": int(t * 1000)}
+        else:
+            data = {"1": True, "2": "white", "3": max(25, int(v * 255)), "4": int(t * 255)}
+        with self.lock:
+            self.dev.set_multiple_values(data, nowait=True)
 
     def payload(self, h: float, s: float, v: float) -> tuple[str, str]:
         h = int(round(h)) % 360

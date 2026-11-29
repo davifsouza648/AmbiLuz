@@ -114,7 +114,11 @@ def discover(use_cloud: bool = True) -> dict:
                 continue
             light = lights.setdefault(dev_id, {"type": "tuya", "ip": "Auto", "version": "auto",
                                                "position": "full", "enabled": None})
-            light.update(name=d.get("name") or light.get("name") or "Lâmpada", key=d["key"])
+            light["key"] = d["key"]
+            if not light.get("name_user"):
+                light["name"] = d.get("name") or light.get("name") or "Lâmpada"
+            if not light.get("room_user") and "room" in d:
+                light["room"] = d["room"]
         for dev_id, info in tuya.items():
             if dev_id in lights:
                 lights[dev_id].update(ip=info["ip"], version=info["version"] or "auto")

@@ -8,7 +8,7 @@ import threading
 import time
 
 from .bulb import BulbSender, make_light
-from .capture import DRM_SITES, find_target, grab_window
+from .capture import DRM_SITES, VideoRegion, find_target, grab_window
 from .engine import PROFILES, LightChannel, SceneAnalyzer
 
 # Cena escura: apaga abaixo de DARK_OFF por DARK_DELAY s; reacende acima de DARK_ON.
@@ -63,6 +63,8 @@ class AmbiRunner:
         self.dark_since = None
         self.learned = {}          # id -> (ip, version) que funcionaram, para salvar
         self.stopped = False
+        self.region = VideoRegion()  # acha o player em janelas comuns do navegador
+        self.region_wid = None
 
     # ---------- ligar / desligar ----------
     def start(self):
@@ -99,9 +101,11 @@ class AmbiRunner:
                 return
             l.sender = BulbSender(l.bulb, self.profile.send_hz)
             l.sender.start()
+            if l not in self.offline:  # tiraram do vídeo enquanto conectava
+                l.bulb.close()
+                return
+            self.offline.remove(l)
             self.learned[l.id] = (l.bulb.ip, l.bulb.version)
-            if l in self.offline:
-                self.offline.remove(l)
             self.active.append(l)
             if self.watching:
                 self._light_watching(l)
@@ -168,6 +172,48 @@ class AmbiRunner:
         for l in list(self.active):
             l.sender.interval = 1.0 / self.profile.send_hz
 
+    def add_light(self, light_id, info):
+        """Põe mais uma lâmpada para seguir o vídeo, sem reiniciar as outras."""
+        with self.lights_lock:
+            if self.stopped or any(l.id == light_id for l in self.active + self.offline):
+                return
+            l = LightRun(light_id, info)
+            self.offline.append(l)
+
+        def connect():
+            if l.connect():
+                self._activate(l)
+        threading.Thread(target=connect, daemon=True).start()
+
+    def remove_light(self, light_id):
+        """Tira a lâmpada do vídeo e devolve a conexão aberta (ou None), para o controle
+        manual continuar usando. A luz não volta à de antes: quem tirou vai mandar outra."""
+        with self.lights_lock:
+            l = next((x for x in self.active if x.id == light_id), None)
+            if l is None:
+                for x in list(self.offline):
+                    if x.id == light_id:
+                        self.offline.remove(x)
+                return None
+            self.active.remove(l)
+        l.sender.stop()
+        l.sender.join(timeout=2)
+        with l.bulb.lock:
+            l.sender.colour_mode = False
+        return l.bulb
+
+    def set_light_value(self, light_id, key, value):
+        for l in list(self.active) + list(self.offline):
+            if l.id == light_id:
+                l.info[key] = value
+
+    def light_colour(self, light_id):
+        """(h, s, v, ligada) que o vídeo está mandando para a lâmpada, ou None."""
+        for l in list(self.active):
+            if l.id == light_id and self.watching and l.sender and l.sender.sent:
+                return (*l.sender.sent, l.sender.is_on)
+        return None
+
     def set_position(self, light_id, position):
         for l in list(self.active) + list(self.offline):
             if l.id == light_id:
@@ -187,6 +233,13 @@ class AmbiRunner:
     def _blink_idle(self, l: LightRun):
         blink(l.bulb, l.sender)
 
+    def light(self, light_id):
+        """(LightRun conectada ou None, se esta lâmpada é do AmbiRunner)."""
+        for l in list(self.active):
+            if l.id == light_id:
+                return l, True
+        return None, any(l.id == light_id for l in list(self.offline))
+
     @property
     def errors(self):
         return any(l.sender and l.sender.errors for l in list(self.active))
@@ -203,6 +256,11 @@ class AmbiRunner:
                 if t0 - last_find >= FIND_EVERY:
                     target, last_find = find_target(self.cfg.get("sources")), t0
                 rgb = grab_window(target[0]) if target else None
+                if rgb is not None and target[2]:  # navegador em janela: só o player
+                    if target[0] != self.region_wid:
+                        self.region.reset()
+                        self.region_wid = target[0]
+                    rgb = self.region.crop(rgb, t0)
                 if rgb is not None:
                     last_seen = t0
                     if self.watching != target[1]:
@@ -237,7 +295,7 @@ class AmbiRunner:
                 on = int(now * 3) % 2 == 0
                 l.sender.submit(0.0, 0.0, 1.0 if on else 0.05)
             else:
-                l.sender.submit(h, s, max(0.01, v * cap))
+                l.sender.submit(h, s, max(0.01, v * cap * float(l.info.get("video_cap", 1.0))))
 
     def _check_dark(self, luma, now):
         if not self.cfg.get("dark_off", True):

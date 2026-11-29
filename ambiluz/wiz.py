@@ -101,6 +101,30 @@ class WizBulb:
         with self.lock:
             self._call("setPilot", params, wait=False)
 
+    # ---------- controle manual ----------
+    def state(self) -> dict:
+        with self.lock:
+            st = self._call("getPilot")
+        out = {"on": bool(st.get("state", True)), "mode": "scene"}
+        v = (st.get("dimming", 100) - 10) / 90
+        if st.get("temp"):
+            out.update(mode="white", kelvin=int(st["temp"]), v=v)
+        elif "r" in st and not st.get("sceneId"):
+            h, s, _ = colorsys.rgb_to_hsv(st["r"] / 255, st.get("g", 0) / 255, st.get("b", 0) / 255)
+            out.update(mode="colour", h=h * 360, s=s, v=v)
+        return out
+
+    def set_colour(self, h, s, v):
+        r, g, b = colorsys.hsv_to_rgb((h % 360) / 360, max(0.0, min(1.0, s)), 1.0)
+        with self.lock:
+            self._call("setPilot", {"state": True, "r": int(r * 255), "g": int(g * 255), "b": int(b * 255),
+                                    "dimming": int(round(10 + 90 * max(0.0, min(1.0, v))))}, wait=False)
+
+    def set_white(self, v, kelvin):
+        with self.lock:
+            self._call("setPilot", {"state": True, "temp": int(max(2200, min(6500, kelvin))),
+                                    "dimming": int(round(10 + 90 * max(0.0, min(1.0, v))))}, wait=False)
+
     def drain(self):
         pass
 
