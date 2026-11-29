@@ -1,0 +1,14 @@
+# dados pessoais / segredos (ficam em ~/Library/Application Support/AmbiLuz)
+config.json
+devices.json
+tinytuya.json
+tinytuya.json*
+snapshot.json
+
+# gerados
+__pycache__/
+*.pyc
+.venv/
+*.log
+AmbiLuz.app/
+.DS_Store

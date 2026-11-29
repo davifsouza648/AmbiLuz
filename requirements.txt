@@ -1,0 +1,5 @@
+tinytuya>=1.21
+numpy>=1.26
+rumps>=0.4
+cryptography<44
+pyobjc-framework-Quartz>=10
