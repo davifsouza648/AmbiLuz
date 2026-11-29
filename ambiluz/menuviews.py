@@ -152,7 +152,11 @@ class BrightnessSlider(NSView):
     @classmethod
     @objc.python_method
     def make(cls, value, on_change):
-        h = 26
+        # a altura do controle muda entre versões do macOS (28 px no macOS 15): usa a natural,
+        # com folga para a bolinha e a sombra dela não serem cortadas
+        s = NSSlider.alloc().initWithFrame_(NSMakeRect(0, 0, 200, 20))
+        sh = max(20.0, s.fittingSize().height)
+        h = sh + 10
         v = cls.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, h))
         v.on_change = on_change
         icon_w = 16
@@ -164,7 +168,7 @@ class BrightnessSlider(NSView):
             v.addSubview_(left)
             v.addSubview_(right)
             x0, x1 = x0 + icon_w + 6, x1 - icon_w - 6
-        s = NSSlider.alloc().initWithFrame_(NSMakeRect(x0, (h - 20) / 2, x1 - x0, 20))
+        s.setFrame_(NSMakeRect(x0, (h - sh) / 2, x1 - x0, sh))
         s.setMinValue_(1)
         s.setMaxValue_(100)
         s.setDoubleValue_(value * 100)
