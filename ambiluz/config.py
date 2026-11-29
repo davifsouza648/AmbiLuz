@@ -1,56 +1,128 @@
+"""Configuração do AmbiLuz, guardada em ~/Library/Application Support/AmbiLuz."""
+import copy
 import json
 import os
+import threading
 from pathlib import Path
 
-# Pasta do código (dentro do AmbiLuz.app depois de instalado).
-ROOT = Path(__file__).resolve().parent.parent
 # Dados do usuário ficam fora do app, para sobreviverem a reinstalações.
 DATA_DIR = Path(os.environ.get("AMBILUZ_DATA") or Path.home() / "Library/Application Support/AmbiLuz")
 CONFIG_PATH = DATA_DIR / "config.json"
-DEVICES_PATH = DATA_DIR / "devices.json"
-CLOUD_PATH = DATA_DIR / "tinytuya.json"
+DEVICES_PATH = DATA_DIR / "devices.json"   # lista da nuvem Tuya (tem as chaves locais)
+CLOUD_PATH = DATA_DIR / "tinytuya.json"    # Access ID/Secret do projeto Tuya
 LOG_PATH = Path.home() / "Library/Logs/AmbiLuz.log"
 
-DEFAULTS = {
-    "device_id": "",
-    "ip": "Auto",
-    "local_key": "",
-    "version": "auto",
-    "profile": "cinema",
-    "max_brightness": 1.0,
-    "fps": 10,
-    "send_hz": 8,
-    "monitor": 1,
-    "restore_on_stop": True,
-    "autostart": False,
-    "dark_off": True,
+POSITIONS = {
+    "full": "Tela inteira (cor principal)",
+    "second": "Tela inteira (segunda cor)",
+    "left": "Lado esquerdo da tela",
+    "right": "Lado direito da tela",
+    "top": "Parte de cima da tela",
+    "bottom": "Parte de baixo da tela",
 }
+
+DEFAULTS = {
+    # id -> {type: tuya|wiz, name, ip, key, version, enabled, position}
+    "lights": {},
+    "profile": "rapida",
+    "brightness_mode": "adaptive",   # adaptive | screen | fixed
+    "max_brightness": 1.0,
+    "sources": {"stremio": True, "players": True, "browsers": True, "fullscreen": False},
+    "dark_off": True,
+    "autostart": False,
+}
+
+_lock = threading.RLock()
+
+
+def _read(path: Path, default):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def _write(path: Path, data):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    os.chmod(tmp, 0o600)  # tem chaves das lâmpadas
+    tmp.replace(path)
 
 
 def load() -> dict:
-    cfg = dict(DEFAULTS)
-    if CONFIG_PATH.exists():
-        try:
-            cfg.update(json.loads(CONFIG_PATH.read_text()))
-        except ValueError:
-            pass  # arquivo corrompido: segue com os padrões
-    return cfg
+    with _lock:
+        disk = _read(CONFIG_PATH, {})
+        cfg = copy.deepcopy(DEFAULTS)
+        cfg.update(disk)
+        cfg["sources"] = {**DEFAULTS["sources"], **disk.get("sources", {})}
+        if _migrate(cfg):
+            save(cfg)
+        return cfg
+
+
+def _migrate(cfg) -> bool:
+    """Versão 1.x guardava uma lâmpada só, em device_id/local_key."""
+    old = {k: cfg.pop(k) for k in ("device_id", "local_key", "ip", "version", "monitor",
+                                   "restore_on_stop", "fps", "send_hz") if k in cfg}
+    if not old:
+        return False
+    if old.get("device_id") and old.get("local_key") and old["device_id"] not in cfg["lights"]:
+        names = {d.get("id"): d.get("name") for d in load_cloud_devices()}
+        cfg["lights"][old["device_id"]] = {
+            "type": "tuya", "name": names.get(old["device_id"]) or "Lâmpada",
+            "ip": old.get("ip", "Auto"), "key": old["local_key"], "version": old.get("version", "auto"),
+            "enabled": True, "position": "full"}
+    if cfg.get("profile") not in ("rapida", "cinema"):
+        cfg["profile"] = "rapida"
+    return True
 
 
 def save(cfg: dict):
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = CONFIG_PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
-    os.chmod(tmp, 0o600)  # tem a chave local da lâmpada
-    tmp.replace(CONFIG_PATH)
+    with _lock:
+        _write(CONFIG_PATH, cfg)
 
 
 def update(**values):
-    """Grava só estas chaves, sem sobrescrever o que o assistente salvou enquanto o app rodava."""
-    cfg = load()
-    cfg.update(values)
-    save(cfg)
+    """Grava só estas chaves, relendo o resto do disco."""
+    with _lock:
+        cfg = load()
+        cfg.update(values)
+        save(cfg)
+        return cfg
+
+
+def update_light(light_id: str, **values):
+    with _lock:
+        cfg = load()
+        if light_id in cfg["lights"]:
+            cfg["lights"][light_id].update(values)
+            save(cfg)
+        return cfg
+
+
+def enabled_lights(cfg: dict) -> dict:
+    return {k: v for k, v in cfg["lights"].items() if v.get("enabled")}
 
 
 def is_configured(cfg: dict) -> bool:
-    return bool(cfg.get("device_id") and cfg.get("local_key"))
+    return bool(enabled_lights(cfg))
+
+
+# ---------- nuvem Tuya ----------
+def load_cloud():
+    c = _read(CLOUD_PATH, None)
+    return c if c and c.get("apiKey") and c.get("apiSecret") else None
+
+
+def save_cloud(access_id, secret, region):
+    _write(CLOUD_PATH, {"apiKey": access_id, "apiSecret": secret, "apiRegion": region, "apiDeviceID": "scan"})
+
+
+def load_cloud_devices() -> list:
+    d = _read(DEVICES_PATH, [])
+    return d if isinstance(d, list) else []
+
+
+def save_cloud_devices(devs: list):
+    _write(DEVICES_PATH, devs)

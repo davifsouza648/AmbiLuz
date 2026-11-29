@@ -1,4 +1,4 @@
-"""Controle local (LAN) de lâmpadas Tuya — Elgin Smart, Smart Life, etc."""
+"""Controle local (LAN) de lâmpadas Tuya (Elgin Smart, Smart Life…) e o envio de cores."""
 from __future__ import annotations
 
 import threading
@@ -10,8 +10,9 @@ VERSIONS_TO_TRY = [3.5, 3.4, 3.3, 3.1]
 
 
 class Bulb:
-    def __init__(self, device_id: str, ip: str, local_key: str, version="auto"):
+    def __init__(self, device_id: str, ip: str, local_key: str, version="auto", name="a lâmpada"):
         self.device_id = device_id
+        self.name = name
         self.ip = ip or "Auto"
         self.local_key = local_key
         self.version = version
@@ -52,9 +53,10 @@ class Bulb:
 
     def _discover(self):
         """Acha o IP (e o protocolo) da lâmpada pelo broadcast que ela manda na rede."""
-        found = tinytuya.find_device(self.device_id)
-        if not found.get("ip"):
-            self.last_error = "Não achei a lâmpada na rede. Ela está ligada e no mesmo Wi-Fi do Mac?"
+        from .discovery import scan_tuya
+        found = scan_tuya().get(self.device_id)
+        if not found:
+            self.last_error = f"Não achei {self.name} na rede. Ela está ligada e no mesmo Wi-Fi do Mac?"
             raise ConnectionError(self.last_error)
         self.ip = found["ip"]
         if str(self.version).lower() == "auto" and found.get("version"):
@@ -82,7 +84,7 @@ class Bulb:
                 d.close()
             except Exception:
                 pass
-        self.last_error = f"Não consegui falar com a lâmpada: {last}"
+        self.last_error = f"Não consegui falar com {self.name}: {last}"
         raise ConnectionError(self.last_error)
 
     def _remember(self, dps):
@@ -266,3 +268,12 @@ class BulbSender(threading.Thread):
         self.running = False
         with self.cond:
             self.cond.notify()
+
+
+def make_light(light_id: str, info: dict):
+    """Cria o controlador certo para cada tipo de lâmpada da configuração."""
+    if info.get("type") == "wiz":
+        from .wiz import WizBulb
+        return WizBulb(light_id.split(":", 1)[-1], info.get("ip") or "Auto", info.get("name", "WiZ"))
+    return Bulb(light_id, info.get("ip") or "Auto", info.get("key", ""), info.get("version") or "auto",
+                info.get("name", "a lâmpada"))

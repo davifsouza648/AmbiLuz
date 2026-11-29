@@ -12,3 +12,6 @@ __pycache__/
 *.log
 AmbiLuz.app/
 .DS_Store
+.build/
+build/
+dist/

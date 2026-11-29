@@ -1,8 +1,11 @@
-"""Busca a chave local (local_key) da lâmpada na nuvem Tuya usando Access ID/Secret do projeto."""
+"""Busca as chaves locais (local_key) das lâmpadas na nuvem Tuya usando o Access ID/Secret do projeto.
+
+Linha de comando: python -m ambiluz.cloud_key ACCESS_ID ACCESS_SECRET [REGIAO]
+"""
 from __future__ import annotations
 
-import json
 import sys
+
 import tinytuya
 
 from . import config
@@ -27,41 +30,33 @@ def fetch_devices(access_id: str, secret: str, device_id: str = "", region: str 
     raise RuntimeError("Não consegui listar os dispositivos:\n  " + "\n  ".join(map(str, errors)))
 
 
-def save_results(region, access_id, secret, devs):
-    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    config.DEVICES_PATH.write_text(json.dumps(devs, indent=2, ensure_ascii=False))
-    config.CLOUD_PATH.write_text(json.dumps(
-        {"apiKey": access_id, "apiSecret": secret, "apiRegion": region, "apiDeviceID": "scan"}, indent=2))
-    for f in (config.DEVICES_PATH, config.CLOUD_PATH):
-        f.chmod(0o600)
+def link_account(access_id: str, secret: str) -> dict:
+    """Valida a conta, guarda as credenciais e procura as lâmpadas. Retorna o resumo da busca."""
+    from . import discovery
+    region, devs = fetch_devices(access_id.strip(), secret.strip())
+    config.save_cloud(access_id.strip(), secret.strip(), region)
+    config.save_cloud_devices(devs)
+    report = discovery.discover(use_cloud=False)
+    report["region"] = region
+    return report
 
 
 def main(argv):
     if len(argv) < 2:
-        print("uso: python -m ambiluz.cloud_key ACCESS_ID ACCESS_SECRET [REGIAO]")
+        print(__doc__)
         return 2
-    access_id, secret = argv[0].strip(), argv[1].strip()
-    cfg = config.load()
     try:
-        region, devs = fetch_devices(access_id, secret, cfg.get("device_id", ""), argv[2] if len(argv) > 2 else None)
+        if len(argv) > 2:
+            config.save_cloud(argv[0], argv[1], argv[2])
+        report = link_account(argv[0], argv[1])
     except RuntimeError as e:
         print(e)
         return 1
-    save_results(region, access_id, secret, devs)
-    print(f"Região: {region} · {len(devs)} dispositivo(s)")
-    for d in devs:
-        print(f"  - {d.get('name')!r} id={d.get('id')} key={'sim' if d.get('key') else 'não'}")
-    match = next((d for d in devs if d.get("id") == cfg.get("device_id")), None)
-    if match is None and len(devs) == 1:
-        match = devs[0]
-    if match and match.get("key"):
-        cfg["device_id"] = match["id"]
-        cfg["local_key"] = match["key"]
-        config.save(cfg)
-        print(f"Chave local salva em {config.CONFIG_PATH} para {match.get('name')!r}.")
-    else:
-        print("A lâmpada da rede não apareceu nessa conta. Ela foi adicionada no app Smart Life vinculado?")
-        return 1
+    cfg = config.load()
+    print(f"Região: {report['region']}")
+    for lid, l in cfg["lights"].items():
+        state = "na rede" if lid in report["online"] else "não respondeu"
+        print(f"  - {l['name']!r} ({state}){' · ativada' if l.get('enabled') else ''}")
     return 0
 
 

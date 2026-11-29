@@ -1,21 +1,36 @@
 #!/bin/bash
-# Instala o AmbiLuz em /Applications. O app leva o próprio código e as dependências,
-# então a pasta do projeto pode ser apagada depois. As configurações ficam em
+# Gera o AmbiLuz.app autônomo (Python e dependências dentro do app) e instala em /Applications.
+# Depois de instalado, a pasta do projeto pode ser apagada. As configurações ficam em
 # ~/Library/Application Support/AmbiLuz e sobrevivem a reinstalações.
 set -e
 SRC="$(cd "$(dirname "$0")" && pwd)"
 APP="${AMBILUZ_APP:-/Applications/AmbiLuz.app}"
-RES="$APP/Contents/Resources"
 DATA="$HOME/Library/Application Support/AmbiLuz"
+BUILD="$SRC/.build"
 
 if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
-  echo "❌ Preciso do Python 3.9 ou mais novo (python.org ou Homebrew)."; exit 1
+  echo "❌ Para gerar o app preciso do Python 3.9 ou mais novo (python.org ou Homebrew)."; exit 1
 fi
 
-# Fecha o AmbiLuz se estiver aberto
-pkill -f "Resources/app/app.py" 2>/dev/null && sleep 1 || true
+echo "→ Preparando o ambiente de build…"
+mkdir -p "$BUILD"
+[ -x "$BUILD/venv/bin/python" ] || python3 -m venv "$BUILD/venv"
+"$BUILD/venv/bin/pip" install -q --disable-pip-version-check --upgrade pip
+"$BUILD/venv/bin/pip" install -q --disable-pip-version-check --only-binary=cryptography \
+  -r "$SRC/requirements.txt" py2app pillow
 
-# Traz a configuração da versão antiga, que guardava tudo na pasta do projeto
+echo "→ Desenhando o ícone…"
+"$BUILD/venv/bin/python" "$SRC/packaging/make_icon.py" "$BUILD/AmbiLuz.icns"
+
+echo "→ Empacotando o app (leva um ou dois minutos)…"
+rm -rf "$BUILD/dist" "$BUILD/bdist"
+( cd "$SRC/packaging" && "$BUILD/venv/bin/python" setup.py py2app \
+    --dist-dir "$BUILD/dist" --bdist-base "$BUILD/bdist" > "$BUILD/py2app.log" 2>&1 ) \
+  || { echo "❌ O py2app falhou. Detalhes em $BUILD/py2app.log"; exit 1; }
+codesign --force --deep --sign - "$BUILD/dist/AmbiLuz.app" 2>/dev/null \
+  || echo "   (aviso: não consegui assinar o app; ele deve funcionar mesmo assim)"
+
+# Traz a configuração da versão 1.0, que guardava tudo na pasta do projeto
 mkdir -p "$DATA"; chmod 700 "$DATA"
 for f in config.json devices.json tinytuya.json; do
   if [ -f "$SRC/$f" ] && [ ! -f "$DATA/$f" ]; then
@@ -24,62 +39,19 @@ for f in config.json devices.json tinytuya.json; do
   fi
 done
 
-echo "→ Montando ${APP}…"
+echo "→ Instalando em ${APP}…"
+pkill -f "AmbiLuz.app/Contents/MacOS/AmbiLuz" 2>/dev/null || true
+pkill -f "Resources/app/app.py" 2>/dev/null || true   # versão 1.x
+sleep 1
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$RES/app"
-cp -R "$SRC/app.py" "$SRC/setup_bulb.py" "$SRC/ambiluz" "$RES/app/"
-find "$RES/app" -name __pycache__ -prune -exec rm -rf {} +
-
-echo "→ Instalando dependências (leva um minuto)…"
-python3 -m venv "$RES/venv"
-"$RES/venv/bin/pip" install -q --disable-pip-version-check --upgrade pip
-"$RES/venv/bin/pip" install -q --disable-pip-version-check --only-binary=cryptography -r "$SRC/requirements.txt"
-
-cat > "$APP/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleName</key><string>AmbiLuz</string>
-  <key>CFBundleDisplayName</key><string>AmbiLuz</string>
-  <key>CFBundleIdentifier</key><string>local.ambiluz.app</string>
-  <key>CFBundleVersion</key><string>1.1</string>
-  <key>CFBundleShortVersionString</key><string>1.1</string>
-  <key>CFBundleExecutable</key><string>AmbiLuz</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>LSUIElement</key><true/>
-  <key>NSScreenCaptureUsageDescription</key><string>O AmbiLuz lê as cores da tela para sincronizar a lâmpada.</string>
-</dict></plist>
-PLIST
-
-cat > "$APP/Contents/MacOS/AmbiLuz" <<'SH'
-#!/bin/bash
-R="$(cd "$(dirname "$0")/../Resources" && pwd)"
-LOG="$HOME/Library/Logs/AmbiLuz.log"
-mkdir -p "$HOME/Library/Logs"
-# não deixa o log crescer sem limite
-if [ -f "$LOG" ] && [ "$(stat -f%z "$LOG")" -gt 1048576 ]; then mv -f "$LOG" "$LOG.1"; fi
-cd "$R/app"
-exec "$R/venv/bin/python" "$R/app/app.py" >> "$LOG" 2>&1
-SH
-
-cat > "$RES/setup_bulb.command" <<'SH'
-#!/bin/bash
-R="$(cd "$(dirname "$0")" && pwd)"
-cd "$R/app"
-"$R/venv/bin/python" setup_bulb.py
-echo; read -n 1 -s -r -p "Pressione qualquer tecla para fechar…"
-SH
-chmod +x "$APP/Contents/MacOS/AmbiLuz" "$RES/setup_bulb.command"
+ditto "$BUILD/dist/AmbiLuz.app" "$APP"
+# o app novo tem outra assinatura: limpa a permissão antiga de Gravação de Tela para o macOS perguntar de novo
+tccutil reset ScreenCapture local.ambiluz.app >/dev/null 2>&1 || true
 
 # Atualiza o caminho do "abrir ao iniciar o Mac", se estiver ativo
 AGENT="$HOME/Library/LaunchAgents/local.ambiluz.app.plist"
 [ -f "$AGENT" ] && /usr/libexec/PlistBuddy -c "Set :ProgramArguments:2 $APP" "$AGENT" 2>/dev/null || true
 
-echo "✅ AmbiLuz instalado em $APP"
-if "$RES/venv/bin/python" -c "import sys; sys.path.insert(0, '$RES/app'); from ambiluz import config; sys.exit(not config.is_configured(config.load()))"; then
-  echo "   A lâmpada já está configurada. Abrindo o app (💡 na barra de menus)…"
-else
-  echo "   Abrindo o assistente para configurar a lâmpada…"
-  open -a Terminal "$RES/setup_bulb.command"
-fi
+echo "✅ AmbiLuz instalado em $APP ($(du -sh "$APP" | cut -f1))"
+echo "   Na primeira vez, libere a Gravação de Tela e a Rede Local quando o macOS pedir."
 open "$APP"
