@@ -1,6 +1,6 @@
 # AmbiLuz
 
-Um app de barra de menus para Mac que deixa as lâmpadas RGB da casa da cor do que está passando na tela, como um Ambilight.
+Um app de barra de menus para Mac que deixa as lâmpadas RGB da casa da cor do que está passando na tela, como um Ambilight, ou faz elas seguirem a música do Spotify.
 
 Funciona com lâmpadas **Tuya** (Elgin Smart, Smart Life, Positivo, Nova Digital e outras marcas que usam o app Smart Life) e **WiZ**. O app procura as lâmpadas na rede sozinho.
 
@@ -14,8 +14,10 @@ O script gera um `AmbiLuz.app` autônomo (com o próprio Python dentro) e instal
 
 Na primeira vez, o macOS pede duas permissões. Libere as duas e reabra o app se necessário:
 
-- **Gravação de Tela**, para ler as cores do vídeo.
+- **Gravação de Tela e Áudio do Sistema**, para ler as cores do vídeo e o som do Spotify.
 - **Rede Local**, para achar e controlar as lâmpadas.
+
+Para seguir o Spotify, o macOS também pergunta se o AmbiLuz pode controlar o Spotify (**Automação**). O app só lê qual música está tocando.
 
 Elas ficam em Ajustes do Sistema → Privacidade e Segurança.
 
@@ -36,7 +38,7 @@ Para desinstalar, rode `./uninstall.sh`, ou `./uninstall.sh --tudo` para apagar 
 
 Cada lâmpada encontrada vira um cartão no menu (veja abaixo). Para cada uma dá para:
 
-- escolher se ela segue o vídeo ou tem uma luz fixa;
+- escolher se ela segue o vídeo, segue o Spotify ou tem uma luz fixa;
 - escolher a **posição**: tela inteira (cor principal), tela inteira (segunda cor da cena), lado esquerdo, lado direito, parte de cima ou parte de baixo;
 - **piscar** para descobrir qual é qual.
 
@@ -61,21 +63,22 @@ As chaves só mudam quando a lâmpada é pareada de novo. Nesse caso, use **Cont
 
 ## Uso
 
-Clique no 💡, escolha uma lâmpada e ligue **Seguir o vídeo** (ou use **Sincronizar com o vídeo** para todas). O app fica esperando (💤) e só mexe nas lâmpadas quando aparece um vídeo de uma das **Fontes de vídeo**:
+Clique no 💡, escolha uma lâmpada e ligue **Seguir o vídeo**. O app fica esperando (💤) e só mexe nas lâmpadas quando aparece um vídeo de uma das **Fontes de vídeo**:
 
 - **Stremio**: qualquer janela do Stremio na tela.
 - **Players de vídeo**: VLC, IINA, QuickTime, Infuse, Plex, Kodi, mpv…
 - **Sites de vídeo no navegador**: YouTube, Netflix, Prime Video, Disney+, Max, Globoplay, Twitch… em Firefox, Chrome, Safari, Arc, Brave, Edge e outros, em tela cheia ou numa janela de qualquer tamanho. Na janela, a aba precisa ser a página de um vídeo (o título é do tipo "Nome do vídeo - YouTube"; a página inicial não conta), e o app acha o player pela parte da janela que se mexe e usa só ela, sem as miniaturas e os comentários em volta. Com o vídeo pausado por 20 s, as lâmpadas voltam à luz normal.
 - **Qualquer app em tela cheia**: jogos e o resto. Fica desligado por padrão.
 
-Fora disso, cada lâmpada volta à luz que tinha antes. A primeira linha do menu diz o que o app está fazendo.
+Fora disso, cada lâmpada volta à luz que tinha antes. A primeira linha do menu diz o que o app está fazendo. Quando o app abre, as lâmpadas que seguiam o vídeo voltam a seguir sozinhas.
 
 ### Como a luz acompanha o vídeo
 
 - **Brilho imersivo** (padrão): o app aprende o nível médio de luz do que está passando, como o olho se acostuma com o escuro, e reage ao contraste em relação a ele. Um filme escuro deixa a sala numa luz baixa e confortável, e uma explosão ou relâmpago nele estoura na hora e se apaga devagar, mantendo a cor do clarão. Uma cena clara não prende a lâmpada em 100%.
 - **Segue o brilho da tela**: o comportamento antigo, em que a lâmpada acompanha o brilho absoluto da imagem.
 - **Fixo**: só a cor muda.
-- **Intensidade máxima**: limita o brilho (100% a 25%).
+
+O quanto cada lâmpada acende no vídeo é o controle de brilho dela no menu.
 
 A cor vem dos pixels coloridos da cena; as tarjas pretas são ignoradas. Cortes de cena trocam a cor na hora. Cenas quase sem cor viram uma luz branca quente ou fria, conforme o tom da imagem. Os matizes são corrigidos para LED, porque amarelo e laranja de LED RGB puxam para o verde.
 
@@ -83,19 +86,32 @@ A cor vem dos pixels coloridos da cena; as tarjas pretas são ignoradas. Cortes 
 
 **Apagar em cenas escuras**: as lâmpadas apagam quando a imagem fica quase preta por 1,5 s (🌑) e reacendem quando clareia.
 
+### Seguir o Spotify
+
+Com **Seguir o Spotify** ligado, a lâmpada entra no clima da música que está tocando no app do Spotify no Mac:
+
+- **Cores da capa**: a cada música, o app tira até 4 cores marcantes da capa do álbum. A cada compasso (4 batidas) a lâmpada passa para a próxima cor, com uma transição rápida. Com várias lâmpadas, cada uma fica numa cor da paleta. Capas sem cor (preto e branco) usam a luz escolhida no menu.
+- **Brilho no grave**: a cada batida do bumbo ou do baixo, a luz acende na hora até o brilho escolhido no menu e cai depressa até uns 15% dele, o que deixa o ambiente "dançante". O grave é comparado com os últimos segundos da própria música, então a reação é a mesma num volume baixo ou alto.
+- **Só o Spotify**: o som é lido só do Spotify (ScreenCaptureKit, sem microfone e sem driver), então funciona com fone de ouvido, e um vídeo ou uma notificação tocando junto não mexe nas lâmpadas.
+- **Spotify pausado ou fechado**: a lâmpada volta para a luz escolhida nas abas *Cor* e *Luz branca*, e volta a seguir a música quando você der play.
+
+O que está tocando é lido do app do Spotify por AppleScript, sem conta de desenvolvedor nem login, e o AmbiLuz nunca abre o Spotify sozinho. A primeira linha do menu mostra a música e o artista. Precisa do macOS 13 ou mais novo.
+
+Seguir o vídeo e seguir o Spotify são exclusivos: ligar um desliga o outro naquela lâmpada. Dá para ter uma lâmpada no vídeo e outra no Spotify ao mesmo tempo.
+
 ## O menu: uma lâmpada de cada vez
 
 No topo do menu fica um cartão por lâmpada, como nos apps de celular: o ícone na cor em que ela está agora, o nome, o cômodo (vem do app Smart Life) e o que ela está fazendo (▶ YouTube, Esperando vídeo, Âmbar · 60%, Desligada…). O botão ⏻ do cartão acende ou apaga só aquela lâmpada.
 
 Clicando num cartão, os controles logo abaixo passam a valer para aquela lâmpada:
 
-- **Seguir o vídeo**: a lâmpada entra ou sai da sincronização. Ligar numa lâmpada liga a sincronização se ela estiver desligada; as outras lâmpadas continuam como estão.
-- **Cores** e **brancos** (de 2700 K a 6500 K, no modo branco de verdade da lâmpada): clicar dá uma luz fixa para a lâmpada e a tira do vídeo. O menu continua aberto, para dar para experimentar.
-- **Brilho**: na luz fixa, o brilho dela; seguindo o vídeo, o quanto essa lâmpada acende no vídeo (por exemplo, a do quarto mais fraca que a da sala).
-- **Outra cor…**: a roda de cores do macOS.
+- **Seguir o vídeo**: a lâmpada entra ou sai da sincronização com o vídeo; as outras lâmpadas continuam como estão.
+- **Seguir o Spotify**: a lâmpada fica nas cores da capa e pulsa com o grave (veja acima).
+- **Cor** e **Luz branca**: duas abas logo no menu. Em *Cor*, uma roda de cores: clique ou arraste para escolher. Em *Luz branca*, os brancos de 2700 K a 6500 K, no modo branco de verdade da lâmpada. Escolher dá uma luz fixa para a lâmpada e a tira do vídeo; no Spotify, é a luz de quando a música está parada. O menu continua aberto, para dar para experimentar.
+- **Brilho**: na luz fixa, o brilho dela; no Spotify, o brilho das batidas; seguindo o vídeo, o quanto essa lâmpada acende no vídeo (por exemplo, a do quarto mais fraca que a da sala).
 - **Mais**: posição no vídeo, piscar para identificar, renomear e mudar o cômodo.
 
-Embaixo ficam **Sincronizar com o vídeo** (liga ou pausa a sincronização para todas as lâmpadas que seguem o vídeo), **Apagar todas** e **Ajustes** (reação, brilho no vídeo, fontes de vídeo, cenas escuras, busca de lâmpadas, conta Tuya e abrir ao iniciar o Mac).
+Embaixo ficam **Apagar todas** e **Ajustes** (reação e brilho no vídeo, fontes de vídeo, cenas escuras, busca de lâmpadas, conta Tuya e abrir ao iniciar o Mac). Apagar uma lâmpada, pelo ⏻ do cartão ou pelo Apagar todas, tira ela do vídeo e do Spotify.
 
 O estado das lâmpadas é lido de novo cada vez que o menu abre, então uma mudança feita pelo Smart Life ou pelo Google Home aparece no cartão.
 
@@ -107,7 +123,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m ambiluz.cloud_key ACCESS_ID SECRET     # busca chaves pela linha de comando
 ```
 
-O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py` o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py` e os cartões, as bolinhas e as chaves do menu em `ambiluz/menuviews.py`.
+O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py`, o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py`, a captura do som em `ambiluz/audio.py`, a leitura do Spotify e das cores da capa em `ambiluz/spotify.py`, a reação à música em `ambiluz/music.py` e os cartões, a roda de cores, os brancos e as chaves do menu em `ambiluz/menuviews.py`.
 
 ## Limitações
 

@@ -286,7 +286,6 @@ class AmbiRunner:
         scene = self.scene.frame(rgb, dt, {l.channel.position for l in lights})
         self._check_dark(scene.luma, now)
         mode = self.cfg.get("brightness_mode", "adaptive")
-        cap = float(self.cfg.get("max_brightness", 1.0))
         for i, l in enumerate(lights):
             h, s, v = l.channel.update(scene, self.profile, mode)
             if i == 0:
@@ -295,7 +294,7 @@ class AmbiRunner:
                 on = int(now * 3) % 2 == 0
                 l.sender.submit(0.0, 0.0, 1.0 if on else 0.05)
             else:
-                l.sender.submit(h, s, max(0.01, v * cap * float(l.info.get("video_cap", 1.0))))
+                l.sender.submit(h, s, max(0.01, v * float(l.info.get("video_cap", 1.0))))
 
     def _check_dark(self, luma, now):
         if not self.cfg.get("dark_off", True):

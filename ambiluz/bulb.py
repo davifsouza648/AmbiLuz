@@ -244,6 +244,7 @@ class BulbSender(threading.Thread):
         self.running = True
         self.errors = 0
         self.colour_mode = False
+        self.white = None     # kelvin: manda luz branca (só o brilho de submit vale)
         self.want_on = True   # o runner pede para apagar em cenas escuras
         self.is_on = True
 
@@ -292,7 +293,10 @@ class BulbSender(threading.Thread):
                         self.sent = None  # ao reacender, manda a cor atual
                     if not self.is_on or item is None or not self._changed(item):
                         continue
-                    self.bulb.set_hsv(*item)
+                    if self.white:
+                        self.bulb.set_white(item[2], self.white)
+                    else:
+                        self.bulb.set_hsv(*item)
                 self.sent = item
                 self.errors = 0
             except Exception as e:  # rede caiu, lâmpada reiniciou...
@@ -302,7 +306,7 @@ class BulbSender(threading.Thread):
                 try:
                     self.bulb.close()
                     self.bulb.connect()
-                    if self.colour_mode:
+                    if self.colour_mode and not self.white:
                         self.bulb.enter_colour_mode()
                         self.is_on = True  # enter_colour_mode acende; o loop apaga de novo se for o caso
                 except Exception:

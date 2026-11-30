@@ -1,8 +1,8 @@
 """AmbiLuz — ícone na barra de menus que deixa as lâmpadas da cor do vídeo na tela.
 
 O menu mostra um cartão por lâmpada (nome, cômodo, cor atual). Clicando num cartão, os
-controles de baixo passam a valer para aquela lâmpada: seguir o vídeo ou ter uma luz
-fixa (cor ou branco), brilho, posição no vídeo etc."""
+controles de baixo passam a valer para aquela lâmpada: seguir o vídeo, seguir o Spotify
+ou ter uma luz fixa (cor ou branco), brilho, posição no vídeo etc."""
 import colorsys
 import plistlib
 import queue
@@ -19,20 +19,21 @@ from ambiluz import cloud_key, config, discovery
 from ambiluz.capture import SOURCE_NAMES
 from ambiluz.engine import led_hue, screen_hue
 from ambiluz.manual import ManualControl
-from ambiluz.menuviews import (BrightnessSlider, ColorPanelTarget, LightCards, MenuDelegate, Swatch, SwatchGrid,
-                               SwitchRow, open_color_panel, section_header)
+from ambiluz.menuviews import (BrightnessSlider, ColorWheel, ColourTabs, LightCards, MenuDelegate, Swatch,
+                               SwitchRow, WhiteList, section_header)
+from ambiluz.music import MusicRunner
 from ambiluz.runner import AmbiRunner, identify_offline
 
 IDLE = "💡"
 WAITING = "💤"  # ligado, esperando um vídeo
+MUSIC = "🎵"
 
 SPEEDS = {"rapida": "Rápida (pisca junto com explosões)", "cinema": "Suave (transições lentas)"}
 BRIGHTNESS = {"adaptive": "Imersivo (se adapta como o olho)",
               "screen": "Segue o brilho da tela",
               "fixed": "Fixo (só a cor muda)"}
-CAPS = [1.0, 0.8, 0.6, 0.4, 0.25]
 
-# paleta: (nome, matiz na tela, saturação)
+# nomes das cores no cartão: (nome, matiz na tela, saturação)
 COLOURS = [("Vermelho", 0, 1.0), ("Laranja", 22, 1.0), ("Âmbar", 38, 1.0), ("Amarelo", 54, 1.0),
            ("Lima", 85, 1.0), ("Verde", 125, 1.0), ("Menta", 155, 0.8), ("Ciano", 185, 1.0),
            ("Azul-céu", 205, 0.85), ("Azul", 228, 1.0), ("Índigo", 250, 1.0), ("Roxo", 272, 1.0),
@@ -42,8 +43,17 @@ WHITES = [("Branco quente", 2700, (1.0, 0.78, 0.54)), ("Branco suave", 3300, (1.
           ("Branco neutro", 4000, (1.0, 0.92, 0.82)), ("Luz do dia", 5000, (1.0, 0.97, 0.94)),
           ("Branco frio", 6500, (0.88, 0.93, 1.0))]
 READ_EVERY = 15  # s mínimos entre leituras do estado das lâmpadas ao abrir o menu
+IDLE_STATUS = "Nenhuma lâmpada no vídeo ou no Spotify"
+# o que o Spotify está fazendo, para o cartão e para a primeira linha do menu
+SPOTIFY_CARD = {"paused": "♪ Spotify pausado", "stopped": "♪ Spotify parado", "closed": "♪ Spotify fechado",
+                "denied": "♪ Sem permissão no Spotify"}
+SPOTIFY_STATUS = {"paused": "Spotify pausado", "stopped": "Spotify parado",
+                  "closed": "Abra o Spotify e dê play",
+                  "denied": "Libere o AmbiLuz em Ajustes do Sistema → Privacidade → Automação → Spotify"}
 
 TUYA_SITE = "https://platform.tuya.com"
+PRIVACY = {"audio": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+           "automation": "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"}
 TUYA_HELP = ("Lâmpadas Tuya (Elgin Smart, Smart Life…) só aceitam comandos com uma chave que fica "
              "na nuvem da Tuya. Para o AmbiLuz buscar as chaves:\n\n"
              "1. Coloque as lâmpadas no app Smart Life.\n"
@@ -78,6 +88,10 @@ def hue_emoji(h, s, v):
 
 def plural(n, one, many):
     return f"{n} {one if n == 1 else many}"
+
+
+def short(text, n=28):
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
 
 
 def kelvin_rgb(k):
@@ -115,26 +129,23 @@ class AmbiLuzApp(rumps.App):
         self.searching = False
         self.live = {}               # id -> último estado conhecido {on, mode, h (LED), s, v, kelvin, error}
         self.last_read = 0.0
-        self.notice = None           # (texto, até quando) para a primeira linha do menu
-        self.panel_lid = None        # lâmpada da roda de cores aberta
         self.manual = ManualControl(
             runner=lambda: self.runner,
             follows=lambda lid: bool(self.cfg["lights"].get(lid, {}).get("enabled")),
             on_result=lambda lid, e: self._later(lambda: self._manual_result(lid, e)),
             on_state=lambda lid, st, act: self._later(lambda: self._manual_state(lid, st, act)),
             on_learned=lambda lid, ip, v: self._later(lambda: self._learned(lid, ip, v)))
+        self.music = MusicRunner(on_error=lambda problem: self._later(lambda: self._music_problem(problem)))
 
-        self.status_item = rumps.MenuItem("Sincronização desligada")
+        self.status_item = rumps.MenuItem(IDLE_STATUS)
         self._build_light_controls()
-        self.toggle_item = rumps.MenuItem("Sincronizar com o vídeo", callback=self.toggle)
         self.all_item = rumps.MenuItem("Apagar todas", callback=self.toggle_all)
         self._build_settings()
 
         self.menu = [self.status_item, None,
                      self.cards_item, None,
-                     self.light_header, self.follow_item, self.colour_item, self.white_item, self.level_item,
-                     self.more_colours_item, self.more_menu, None,
-                     self.toggle_item, self.all_item, self.settings_menu, rumps.MenuItem("Sair", callback=self.quit_app)]
+                     *self.light_items, None,
+                     self.all_item, self.settings_menu, rumps.MenuItem("Sair", callback=self.quit_app)]
         self.menu_delegate = MenuDelegate.make(self._menu_opened)
         self._menu._menu.setDelegate_(self.menu_delegate)
         self._sync_checks()
@@ -151,8 +162,10 @@ class AmbiLuzApp(rumps.App):
         need_cloud = not config.load_cloud_devices() or any(
             l.get("type") == "tuya" and "room" not in l for l in self.cfg["lights"].values())
         self._search(silent=True, use_cloud=need_cloud)
-        if self.cfg.get("autostart") and config.is_configured(self.cfg):
-            self._once(1, lambda: self.runner or self.toggle(None))
+        # volta a fazer o que cada lâmpada fazia: seguir o vídeo ou o Spotify
+        self._once(1, self._start_video)
+        self._once(1, lambda: [self._music_add(lid) for lid, l in self._controllable().items()
+                               if l.get("music") and not l.get("enabled")])
 
     # ---------- utilidades ----------
     def _once(self, delay, fn):
@@ -171,10 +184,6 @@ class AmbiLuzApp(rumps.App):
         if self.runner:
             self.runner.cfg[key] = value
 
-    def _notify(self, text, secs=6):
-        self.notice = (text, time.monotonic() + secs)
-        self.status_item.title = text
-
     def _controllable(self):
         """Lâmpadas que dá para comandar (Tuya precisa da chave)."""
         return {k: v for k, v in self.cfg["lights"].items() if v.get("type") == "wiz" or v.get("key")}
@@ -182,13 +191,16 @@ class AmbiLuzApp(rumps.App):
     def _light(self, lid=None):
         return self.cfg["lights"].get(lid or self.selected)
 
+    def _mode(self, lid=None):
+        """O que a lâmpada está fazendo: "video", "music" ou "fixed" (luz fixa)."""
+        l = self._light(lid)
+        return "video" if l.get("enabled") else "music" if l.get("music") else "fixed"
+
     def _sync_checks(self):
         for key, label in SPEEDS.items():
             self.speed_menu[label].state = self.cfg["profile"] == key
         for key, label in BRIGHTNESS.items():
             self.bright_menu[label].state = self.cfg["brightness_mode"] == key
-        for cap in CAPS:
-            self.bright_menu[f"    {int(cap * 100)}%"].state = abs(self.cfg["max_brightness"] - cap) < 0.01
         for key, label in SOURCE_NAMES.items():
             self.sources_menu[label].state = bool(self.cfg["sources"].get(key))
         self.dark_item.state = bool(self.cfg.get("dark_off"))
@@ -207,16 +219,12 @@ class AmbiLuzApp(rumps.App):
         self.light_header = rumps.MenuItem("·lâmpada")
         self.light_header._menuitem = section_header("Lâmpada")
         self.follow = SwitchRow.make("play.tv", "Seguir o vídeo", self.set_follow)
-        self.follow_item = self._view_item("·seguir", self.follow)
-        colours = [Swatch(n, colorsys.hsv_to_rgb(h / 360, s, 1.0), (h, s)) for n, h, s in COLOURS]
-        whites = [Swatch(f"{n} · {k} K", rgb, k) for n, k, rgb in WHITES]
-        self.colour_grid = SwatchGrid.make(colours, self.pick_colour, self._hover)
-        self.white_grid = SwatchGrid.make(whites, self.pick_white, self._hover)
+        self.music_switch = SwitchRow.make("music.note", "Seguir o Spotify", self.set_music)
+        self.wheel = ColorWheel.make(self.pick_colour, self._hover_colour)
+        self.whites = WhiteList.make([Swatch(n, rgb, k, f"{k} K") for n, k, rgb in WHITES], self.pick_white,
+                                     self._hover)
+        self.tabs = ColourTabs.make(self.wheel, self.whites)
         self.level = BrightnessSlider.make(0.8, self.pick_level)
-        self.colour_item = self._view_item("·cores", self.colour_grid)
-        self.white_item = self._view_item("·brancos", self.white_grid)
-        self.level_item = self._view_item("·brilho", self.level)
-        self.more_colours_item = rumps.MenuItem("Outra cor…", callback=self.more_colours)
         self.more_menu = rumps.MenuItem("Mais")
         self.position_menu = rumps.MenuItem("Posição no vídeo")
         for pos, label in config.POSITIONS.items():
@@ -226,7 +234,9 @@ class AmbiLuzApp(rumps.App):
         self.more_menu.add(rumps.separator)
         self.more_menu.add(rumps.MenuItem("Renomear…", callback=self.rename))
         self.more_menu.add(rumps.MenuItem("Mudar cômodo…", callback=self.change_room))
-        self.panel_target = ColorPanelTarget.make(self.panel_colour)
+        self.light_items = [self.light_header, self._view_item("·seguir", self.follow),
+                            self._view_item("·música", self.music_switch), self._view_item("·cor", self.tabs),
+                            self._view_item("·brilho", self.level), self.more_menu]
 
     def _build_settings(self):
         self.settings_menu = rumps.MenuItem("Ajustes")
@@ -236,16 +246,12 @@ class AmbiLuzApp(rumps.App):
         self.bright_menu = rumps.MenuItem("Brilho no vídeo")
         for key, label in BRIGHTNESS.items():
             self.bright_menu.add(rumps.MenuItem(label, callback=partial(self.pick_brightness, key)))
-        self.bright_menu.add(rumps.separator)
-        self.bright_menu.add(rumps.MenuItem("Intensidade máxima"))
-        for cap in CAPS:
-            self.bright_menu.add(rumps.MenuItem(f"    {int(cap * 100)}%", callback=partial(self.pick_cap, cap)))
         self.sources_menu = rumps.MenuItem("Fontes de vídeo")
         for key, label in SOURCE_NAMES.items():
             self.sources_menu.add(rumps.MenuItem(label, callback=partial(self.toggle_source, key)))
         self.dark_item = rumps.MenuItem("Apagar em cenas escuras", callback=self.toggle_dark)
         self.search_item = rumps.MenuItem("Procurar lâmpadas na rede", callback=lambda _: self._search(silent=False))
-        self.login_item = rumps.MenuItem("Abrir e ligar ao iniciar o Mac",
+        self.login_item = rumps.MenuItem("Abrir ao iniciar o Mac",
                                          callback=self.toggle_login if BUNDLE else None)
         for it in (self.speed_menu, self.bright_menu, self.sources_menu, self.dark_item, None,
                    self.search_item, rumps.MenuItem("Conta Tuya (chaves das lâmpadas)…", callback=self.tuya_account),
@@ -261,13 +267,16 @@ class AmbiLuzApp(rumps.App):
         lights = self._controllable()
         if lid not in lights:
             lid = next(iter(lights), None)
+        changed = lid != getattr(self, "selected", "·")
         self.selected = lid
         if self.cfg.get("selected") != lid:
             self._set("selected", lid)
-        for item in (self.light_header, self.follow_item, self.colour_item, self.white_item, self.level_item,
-                     self.more_colours_item, self.more_menu):
+        for item in self.light_items:
             item._menuitem.setHidden_(lid is None)
         if lid:
+            if changed:  # abre na aba do que a lâmpada está fazendo
+                m, live = self._light()["manual"], self.live.get(lid, {})
+                self.tabs.set_tab(live["mode"] if live.get("mode") in ("colour", "white") else m["mode"])
             self._sync_controls()
         self.cards.set_cards(self._cards())
 
@@ -279,13 +288,15 @@ class AmbiLuzApp(rumps.App):
         """Mostra nos controles o estado da lâmpada escolhida."""
         l = self._light()
         self.light_header._menuitem.setTitle_(self._header_title())
-        follows = bool(l.get("enabled"))
-        self.follow.set_on(follows)
-        m = l["manual"]
-        if follows:
-            self.colour_grid.select(None)
-            self.white_grid.select(None)
+        mode, m = self._mode(), l["manual"]
+        self.follow.set_on(mode == "video")
+        self.music_switch.set_on(mode == "music")
+        if mode == "video":
+            same = False
             self.level.set_value(float(l.get("video_cap", 1.0)))
+        elif mode == "music":  # a luz com o Spotify parado; tocando, o brilho é o das batidas
+            same = True
+            self.level.set_value(m["v"])
         else:
             live = self.live.get(self.selected, {})
             same = not live.get("mode") or live.get("mode") == m["mode"]
@@ -293,15 +304,9 @@ class AmbiLuzApp(rumps.App):
                 same = abs((screen_hue(live["h"]) - m["h"] + 180) % 360 - 180) < 4
             if same and m["mode"] == "white" and live.get("kelvin"):
                 same = abs(live["kelvin"] - m["kelvin"]) < 150
-            if same and m["mode"] == "colour":
-                self.colour_grid.select_value(lambda v: abs(v[0] - m["h"]) < 0.5 and abs(v[1] - m["s"]) < 0.01)
-            else:
-                self.colour_grid.select(None)
-            if same and m["mode"] == "white":
-                self.white_grid.select_value(lambda k: k == m["kelvin"])
-            else:
-                self.white_grid.select(None)
             self.level.set_value(live.get("v", m["v"]) if same else m["v"])
+        self.wheel.set_mark((m["h"], m["s"]) if same and m["mode"] == "colour" else None)
+        self.whites.select_value(lambda k: same and m["mode"] == "white" and k == m["kelvin"])
         for pos, label in config.POSITIONS.items():
             self.position_menu[label].state = l.get("position", "full") == pos
 
@@ -313,7 +318,23 @@ class AmbiLuzApp(rumps.App):
             on = live.get("on", True)
             rgb, status = None, None
             follows = bool(l.get("enabled"))
-            if follows and r:
+            music = l.get("music") and not follows
+            if music:
+                m, mr = l["manual"], self.music
+                on = True
+                sent, err = mr.light(lid)
+                if sent:  # a cor ao vivo (da capa do álbum, com o Spotify tocando)
+                    rgb = colorsys.hsv_to_rgb(screen_hue(sent[0]) / 360, sent[1], 1.0)
+                else:
+                    rgb = (colorsys.hsv_to_rgb(m["h"] / 360, m["s"], 1.0) if m["mode"] == "colour"
+                           else kelvin_rgb(m["kelvin"]))
+                if err:
+                    status = "♪ Conectando…" if err == "conectando" else "Sem resposta"
+                elif mr.state == "playing":
+                    status = f"♪ {mr.track.name}" if mr.track else "♪ Spotify tocando"
+                else:
+                    status = SPOTIFY_CARD.get(mr.state, "♪ Spotify")
+            elif follows and r:
                 c = r.light_colour(lid)
                 if c:
                     h, s, v, on = c
@@ -325,7 +346,7 @@ class AmbiLuzApp(rumps.App):
                     active, managed = r.light(lid)
                     status = "Esperando vídeo" if active else "Sem resposta"
             elif follows:
-                status = "Segue o vídeo · pausado"
+                status = "Segue o vídeo · sem resposta"
             if rgb is None:
                 mode = live.get("mode")
                 if mode == "colour":
@@ -346,7 +367,7 @@ class AmbiLuzApp(rumps.App):
                         status = f"{desc} · {max(1, round(live['v'] * 100))}%"
                     else:
                         status = desc
-            if live.get("error") and not (follows and r and r.running):
+            if live.get("error") and not music and not (follows and r and r.running):
                 status = "Sem resposta"
             cards.append({"id": lid, "name": l.get("name") or lid, "room": l.get("room", ""),
                           "status": status, "on": bool(on), "rgb": tuple(round(x, 3) for x in rgb),
@@ -356,26 +377,40 @@ class AmbiLuzApp(rumps.App):
     def _power_card(self, lid):
         self._select(lid)
         on = not self.live.get(lid, {}).get("on", True)
-        l = self._light(lid)
-        if not on and l.get("enabled"):  # apagar uma lâmpada que segue o vídeo: ela sai do vídeo
-            self._unfollow(lid, apply=False)
+        if not on:  # apagar uma lâmpada do vídeo ou da música: ela sai de lá
+            self._detach(lid)
         self._send(lid, ("power", on))
 
     def _hover(self, name):
         self.light_header._menuitem.setTitle_(f"{self._header_title()}  →  {name}" if name else self._header_title())
 
+    def _hover_colour(self, hs):
+        self._hover(hs and colour_name(*hs))
+
+    def _readable(self, lights=None):
+        """Lâmpadas cujo estado dá para ler (a música está com a conexão das dela)."""
+        return {k: v for k, v in (lights or self._controllable()).items() if self._mode(k) != "music"}
+
     def _menu_opened(self):
         if time.monotonic() - self.last_read > READ_EVERY:
             self.last_read = time.monotonic()
-            self.manual.read_state(self._controllable())
+            self.manual.read_state(self._readable())
 
     # ---------- controles da lâmpada escolhida ----------
     def _send(self, lid, action):
         """Manda um comando para a lâmpada e já mostra no cartão."""
-        if action[0] != "power" and self._light(lid).get("enabled"):
-            self._unfollow(lid, apply=False)
+        if action[0] != "power":
+            self._detach(lid)
         self.manual.send(lid, self._light(lid), action)
         self._manual_state(lid, None, action)
+
+    def _detach(self, lid):
+        """Tira a lâmpada do vídeo e da música, sem mudar a luz dela."""
+        mode = self._mode(lid)
+        if mode == "video":
+            self._unfollow(lid, apply=False)
+        elif mode == "music":
+            self._music_off(lid)
 
     def _apply_fixed(self, lid):
         m = self._light(lid)["manual"]
@@ -385,52 +420,47 @@ class AmbiLuzApp(rumps.App):
             self._send(lid, ("white", m["v"], m["kelvin"]))
 
     def _set_fixed(self, **values):
+        """Muda a luz escolhida da lâmpada. Na música, ela continua pulsando com a nova luz."""
         lid = self.selected
         self.cfg = config.update_light(lid, manual={**self._light(lid)["manual"], **values})
-        self._apply_fixed(lid)
+        if self._mode(lid) == "music":
+            self.music.set_base(lid, self._music_base(lid))
+        else:
+            self._apply_fixed(lid)
         self._sync_controls()
 
-    def pick_colour(self, value):
-        self._set_fixed(mode="colour", h=float(value[0]), s=float(value[1]))
+    def pick_colour(self, h, s):
+        self._set_fixed(mode="colour", h=float(h), s=float(s))
 
     def pick_white(self, kelvin):
         self._set_fixed(mode="white", kelvin=int(kelvin))
 
     def pick_level(self, v):
         v = max(0.01, min(1.0, v))
-        l = self._light()
-        if l.get("enabled"):  # seguindo o vídeo: o controle é o brilho desta lâmpada no vídeo
+        if self._mode() == "video":  # o controle é o brilho desta lâmpada no vídeo
             self.cfg = config.update_light(self.selected, video_cap=v)
             if self.runner:
                 self.runner.set_light_value(self.selected, "video_cap", v)
-        else:
+        else:  # luz fixa; na música, o brilho das batidas
             self._set_fixed(v=v)
-
-    def more_colours(self, _):
-        self.panel_lid = self.selected
-        m = self._light()["manual"]
-        open_color_panel(self.panel_target, m["h"], m["s"] if m["mode"] == "colour" else 1.0, m["v"],
-                         f"AmbiLuz · {self._header_title()}")
-
-    def panel_colour(self, h, s, v):
-        if self.panel_lid != self.selected:
-            self._select(self.panel_lid)
-        self._set_fixed(mode="colour", h=round(h, 1), s=round(s, 3), v=max(0.01, round(v, 3)))
 
     def set_follow(self, on):
         lid = self.selected
         if on:
+            if self._mode(lid) == "music":
+                self._music_off(lid)
             self.cfg = config.update_light(lid, enabled=True)
             if self.runner:
                 info = self._light(lid)
                 r = self.runner
 
                 def add():
-                    self.manual.release(lid)  # a sincronização abre a conexão dela
+                    self.manual.wait_hold()      # a música largar a lâmpada
+                    self.manual.release(lid)     # a sincronização abre a conexão dela
                     r.add_light(lid, info)
                 threading.Thread(target=add, daemon=True).start()
             else:
-                self.toggle(None)
+                self._start_video()
         else:
             self._unfollow(lid, apply=True)
         self._sync_controls()
@@ -445,6 +475,70 @@ class AmbiLuzApp(rumps.App):
         if lid == self.selected:
             self.follow.set_on(False)
 
+    # ---------- música ----------
+    def _music_base(self, lid):
+        m = self._light(lid)["manual"]
+        return {"mode": m["mode"], "h": led_hue(m["h"]), "s": m["s"], "kelvin": m["kelvin"], "v": m["v"]}
+
+    def set_music(self, on):
+        lid = self.selected
+        if on:
+            if self._mode(lid) == "video":
+                self._unfollow(lid, apply=False)
+            self.cfg = config.update_light(lid, music=True)
+            self._music_add(lid)
+        else:
+            self._music_off(lid)
+        self._sync_controls()
+        self.cards.set_cards(self._cards())
+
+    def _music_add(self, lid):
+        info, base, r = self._light(lid), self._music_base(lid), self.runner
+        live = self.live.setdefault(lid, {})
+        live["on"] = True
+        live.pop("error", None)
+
+        def work():
+            self.manual.wait_hold()  # o vídeo terminar de largar a lâmpada
+            if r:
+                b = r.remove_light(lid)
+                if b is not None:
+                    b.close()
+            self.manual.release(lid)
+            self.music.add(lid, info, base)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _music_off(self, lid):
+        """Para de pulsar; a lâmpada fica com a luz escolhida."""
+        self.cfg = config.update_light(lid, music=False)
+        b = self._music_base(lid)
+        done = threading.Event()
+        self.manual.hold_until(done)  # comandos manuais esperam a música largar a lâmpada
+
+        def work():
+            try:
+                self.music.remove(lid)
+            finally:
+                done.set()
+        threading.Thread(target=work, daemon=True).start()
+        self._manual_state(lid, None, ("colour", b["h"], b["s"], b["v"]) if b["mode"] == "colour"
+                           else ("white", b["v"], b["kelvin"]))
+        if lid == self.selected:
+            self.music_switch.set_on(False)
+
+    def _music_problem(self, problem):
+        """Avisa (uma vez) da permissão que falta; as lâmpadas continuam no Spotify."""
+        if problem == "audio":
+            text = ("As lâmpadas estão nas cores da música, mas não pulsam: o AmbiLuz não tem permissão "
+                    "para ouvir o som do Spotify.\n\nLibere em Ajustes do Sistema → Privacidade e Segurança → "
+                    "Gravação de Tela e Áudio do Sistema. Se já está liberado, feche e abra o AmbiLuz: o macOS "
+                    "só aplica a permissão depois disso.")
+        else:
+            text = ("Para as lâmpadas seguirem o Spotify, deixe o AmbiLuz controlar o Spotify em Ajustes do "
+                    "Sistema → Privacidade e Segurança → Automação.")
+        if rumps.alert("AmbiLuz", text, ok="Abrir Ajustes", cancel="Depois"):
+            subprocess.Popen(["/usr/bin/open", PRIVACY[problem]])
+
     def pick_position(self, pos, _):
         self.cfg = config.update_light(self.selected, position=pos)
         if self.runner:
@@ -453,7 +547,7 @@ class AmbiLuzApp(rumps.App):
 
     def identify(self, _):
         lid = self.selected
-        if self.runner and self.runner.identify(lid):
+        if self.runner and self.runner.identify(lid) or self.music.identify(lid):
             return
         info = self._light(lid)
 
@@ -488,11 +582,13 @@ class AmbiLuzApp(rumps.App):
     def toggle_all(self, _):
         lights = self._controllable()
         on = not any(self.live.get(lid, {}).get("on", True) for lid in lights)
-        if not on and self.runner:
-            self._stop_runner()
         for lid in lights:
-            self.manual.send(lid, lights[lid], ("power", on))
+            if not on:
+                self._detach(lid)
+            self.manual.send(lid, self._light(lid), ("power", on))
             self._manual_state(lid, None, ("power", on))
+        if self.selected:
+            self._sync_controls()
 
     # ---------- respostas das lâmpadas ----------
     def _manual_result(self, lid, error):
@@ -549,7 +645,7 @@ class AmbiLuzApp(rumps.App):
                     self.live.setdefault(lid, {})["error"] = "não respondeu na busca"
         self._select(self.selected)
         self.last_read = time.monotonic()
-        self.manual.read_state({k: v for k, v in self._controllable().items() if k in (self.online or ())})
+        self.manual.read_state({k: v for k, v in self._readable().items() if k in (self.online or ())})
         if silent:
             if not self.cfg["lights"] and not config.load_cloud():
                 if rumps.alert("Bem-vindo ao AmbiLuz",
@@ -578,7 +674,7 @@ class AmbiLuzApp(rumps.App):
             msg.append("Não consegui falar com a nuvem Tuya (usei as chaves já salvas). "
                        "Se você trocou o Access Secret, use Conta Tuya…")
         rumps.alert("Lâmpadas", "\n\n".join(msg) or "Nenhuma lâmpada encontrada.")
-        if self.runner:
+        if self.runner:  # pega IPs novos
             self._restart()
 
     def tuya_account(self, _):
@@ -620,26 +716,14 @@ class AmbiLuzApp(rumps.App):
         threading.Thread(target=work, daemon=True).start()
 
     # ---------- sincronização com o vídeo ----------
-    def toggle(self, _):
+    def _start_video(self):
+        """Liga a sincronização se alguma lâmpada segue o vídeo (ela fica esperando um vídeo)."""
         if self.runner:
-            self._stop_runner()
             return
         self.cfg = config.load()
-        if not self._controllable():
-            if rumps.alert("AmbiLuz", "Nenhuma lâmpada ainda.", ok="Procurar lâmpadas", cancel="Depois"):
-                if config.load_cloud() or self.cfg["lights"]:
-                    self._search(silent=False)
-                else:
-                    self.tuya_account(None)
+        if not config.is_configured(self.cfg):
             return
-        if not config.is_configured(self.cfg):  # nenhuma segue o vídeo: todas passam a seguir
-            for lid in self._controllable():
-                self.cfg = config.update_light(lid, enabled=True)
-            if self.selected:
-                self._sync_controls()
-        self.toggle_item.state = True
         self.title = "⏳"
-        self.status_item.title = "Conectando às lâmpadas…"
         self.runner = AmbiRunner(self.cfg)
         threading.Thread(target=self._start, args=(self.runner,), daemon=True).start()
 
@@ -659,17 +743,15 @@ class AmbiLuzApp(rumps.App):
             finally:
                 done.set()
         threading.Thread(target=stop, daemon=True).start()
-        self.toggle_item.state = False
-        self.title = IDLE
-        self.status_item.title = "Sincronização desligada"
 
     def _restart(self):
         self._stop_runner()
-        self._once(2.5, lambda: self.runner or self.toggle(None))
+        self._once(2.5, self._start_video)
 
     def _start(self, runner):
         try:
-            self.manual.release()  # a sincronização abre as próprias conexões
+            self.manual.wait_hold()   # a música largar as lâmpadas
+            self.manual.release()     # a sincronização abre as próprias conexões
             runner.start()
             if runner is not self.runner:  # desligaram enquanto conectava
                 runner.stop()
@@ -678,6 +760,35 @@ class AmbiLuzApp(rumps.App):
         except Exception as e:
             if runner is self.runner:
                 self.failed = str(e)
+
+    def _status(self):
+        """(ícone da barra de menus, primeira linha do menu)."""
+        r, m = self.runner, self.music
+        if r and r.running and r.watching:
+            if r.errors:
+                return "⚠️", "Uma lâmpada não responde, tentando de novo…"
+            if r.drm_warning:
+                return "⚠️", f"{r.watching}: tela preta (vídeo protegido contra captura)"
+            if r.dark:
+                return "🌑", f"{r.watching}: cena escura, lâmpadas apagadas"
+            on, off = r.names()
+            count = plural(len(on), "lâmpada", "lâmpadas") + (f", {len(off)} sem resposta" if off else "")
+            return hue_emoji(*r.current), f"Sincronizando com {r.watching} · {count}"
+        if m.active and m.state == "playing":
+            t = m.track
+            song = f"♪ {short(t.name)} — {short(t.artist)}" if t else "♪ Spotify"
+            return MUSIC, song + {"canvas": " · cores do Canvas", "capa": " · cores da capa"}.get(m.source, "")
+        if r and not r.running:
+            return "⏳", "Conectando às lâmpadas…"
+        if r:
+            if r.errors:
+                return "⚠️", "Uma lâmpada não responde, tentando de novo…"
+            on, off = r.names()
+            count = plural(len(on), "lâmpada", "lâmpadas") + (f", {len(off)} sem resposta" if off else "")
+            return WAITING, f"Esperando um vídeo · {count}"
+        if m.active:
+            return IDLE, SPOTIFY_STATUS.get(m.state, "Esperando o Spotify")
+        return IDLE, IDLE_STATUS
 
     def refresh(self, _):
         while not self.ui.empty():
@@ -689,35 +800,15 @@ class AmbiLuzApp(rumps.App):
         if self.failed:
             err, self.failed = self.failed, None
             self.runner = None
-            self.toggle_item.state = False
             self.title = IDLE
-            self.status_item.title = "Sincronização desligada"
             rumps.alert("AmbiLuz", "Não consegui falar com nenhuma lâmpada que segue o vídeo.\n\n"
-                        "Elas estão ligadas no interruptor e no mesmo Wi-Fi do Mac?\n\n"
+                        "Elas estão ligadas no interruptor e no mesmo Wi-Fi do Mac? Para tentar de novo, "
+                        "desligue e ligue Seguir o vídeo.\n\n"
                         f"Detalhe: {err}")
             return
-        r = self.runner
-        notice = self.notice and self.notice[1] > time.monotonic() and self.notice[0]
-        if r is None:
-            status = notice or "Sincronização desligada"
-            if self.status_item.title != status:
-                self.status_item.title = status
-            return
-        if not r.running:
-            return
-        on, off = r.names()
-        count = plural(len(on), "lâmpada", "lâmpadas") + (f", {len(off)} sem resposta" if off else "")
-        if r.errors:
-            self.title, status = "⚠️", "Uma lâmpada não responde, tentando de novo…"
-        elif not r.watching:
-            self.title, status = WAITING, f"Esperando um vídeo · {count}"
-        elif r.drm_warning:
-            self.title, status = "⚠️", f"{r.watching}: tela preta (vídeo protegido contra captura)"
-        elif r.dark:
-            self.title, status = "🌑", f"{r.watching}: cena escura, lâmpadas apagadas"
-        else:
-            self.title, status = hue_emoji(*r.current), f"Sincronizando com {r.watching} · {count}"
-        status = notice or status
+        title, status = self._status()
+        if self.title != title:
+            self.title = title
         if self.status_item.title != status:
             self.status_item.title = status
 
@@ -730,10 +821,6 @@ class AmbiLuzApp(rumps.App):
 
     def pick_brightness(self, key, _):
         self._set("brightness_mode", key)
-        self._sync_checks()
-
-    def pick_cap(self, cap, _):
-        self._set("max_brightness", cap)
         self._sync_checks()
 
     def toggle_source(self, key, _):
@@ -755,13 +842,13 @@ class AmbiLuzApp(rumps.App):
                 plistlib.dump({"Label": "local.ambiluz.app",
                                "ProgramArguments": ["/usr/bin/open", "-a", str(BUNDLE)],
                                "RunAtLoad": True}, f)
-        self._set("autostart", LOGIN_AGENT.exists())
         self._sync_checks()
 
     def quit_app(self, _):
         if self.runner:
             self.runner.stop()
             self._save_learned(self.runner)
+        self.music.stop()
         rumps.quit_application()
 
 

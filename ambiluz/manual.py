@@ -155,7 +155,7 @@ class ManualControl:
         self.on_state = on_state
         self.on_learned = on_learned
         self.workers: dict[str, ManualLight] = {}
-        self.hold = None
+        self.holds: list[threading.Event] = []
         self.lock = threading.Lock()
 
     def _worker(self, lid, info):
@@ -182,10 +182,9 @@ class ManualControl:
                 w.release()
 
     def hold_until(self, event: threading.Event):
-        """Os próximos comandos esperam este evento (a sincronização terminar de desligar)."""
-        self.hold = event
+        """Os próximos comandos esperam este evento (o vídeo ou a música largar a lâmpada)."""
+        self.holds = [h for h in self.holds if not h.is_set()] + [event]
 
     def wait_hold(self):
-        h = self.hold
-        if h is not None:
+        for h in list(self.holds):
             h.wait(timeout=8)

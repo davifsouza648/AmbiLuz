@@ -2,4 +2,8 @@ tinytuya>=1.21
 numpy>=1.26
 rumps>=0.4
 cryptography<44
-pyobjc-framework-Quartz>=10
+# pyobjc 13 traz o CoreMedia quebrado no macOS 15 (não acha a libswiftCoreMedia)
+pyobjc-core>=10,<13
+pyobjc-framework-Cocoa>=10,<13
+pyobjc-framework-Quartz>=10,<13
+pyobjc-framework-ScreenCaptureKit>=10,<13

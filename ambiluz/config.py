@@ -22,15 +22,14 @@ POSITIONS = {
 }
 
 DEFAULTS = {
-    # id -> {type: tuya|wiz, name, room, ip, key, version, enabled (segue o vídeo), position,
-    #        manual (luz fixa), video_cap (brilho no vídeo), name_user/room_user (editados à mão)}
+    # id -> {type: tuya|wiz, name, room, ip, key, version, enabled (segue o vídeo),
+    #        music (reage à música), position, manual (luz fixa), video_cap (brilho no vídeo),
+    #        name_user/room_user (editados à mão)}
     "lights": {},
     "profile": "rapida",
     "brightness_mode": "adaptive",   # adaptive | screen | fixed
-    "max_brightness": 1.0,
     "sources": {"stremio": True, "players": True, "browsers": True, "fullscreen": False},
     "dark_off": True,
-    "autostart": False,
     "selected": None,                # lâmpada escolhida no menu
 }
 
@@ -40,9 +39,10 @@ MANUAL_DEFAULT = {"mode": "white", "h": 30.0, "s": 1.0, "kelvin": 2700, "v": 0.8
 _lock = threading.RLock()
 
 
+# sempre UTF-8: o app aberto pelo Finder não tem locale, e o padrão seria ASCII
 def _read(path: Path, default):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
 
@@ -50,7 +50,7 @@ def _read(path: Path, default):
 def _write(path: Path, data):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     os.chmod(tmp, 0o600)  # tem chaves das lâmpadas
     tmp.replace(path)
 
@@ -70,11 +70,21 @@ def load() -> dict:
 
 
 def _migrate(cfg) -> bool:
-    """Versão 1.x guardava uma lâmpada só, em device_id/local_key."""
+    changed = False
+    # até a 2.2 havia uma intensidade máxima para todas, além do brilho de cada lâmpada no vídeo
+    cap = cfg.pop("max_brightness", None)
+    if cap is not None:
+        changed = True
+        if cap < 0.999:
+            for light in cfg["lights"].values():
+                light["video_cap"] = round(float(light.get("video_cap", 1.0)) * cap, 3)
+    if cfg.pop("autostart", None) is not None:  # a sincronização agora liga sozinha
+        changed = True
+    # versão 1.x guardava uma lâmpada só, em device_id/local_key
     old = {k: cfg.pop(k) for k in ("device_id", "local_key", "ip", "version", "monitor",
                                    "restore_on_stop", "fps", "send_hz") if k in cfg}
     if not old:
-        return False
+        return changed
     if old.get("device_id") and old.get("local_key") and old["device_id"] not in cfg["lights"]:
         names = {d.get("id"): d.get("name") for d in load_cloud_devices()}
         cfg["lights"][old["device_id"]] = {

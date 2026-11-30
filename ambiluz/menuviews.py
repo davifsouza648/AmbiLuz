@@ -1,42 +1,195 @@
-"""Peças visuais do menu: paleta de cores em bolinhas e o controle de brilho.
+"""Peças visuais do menu: cartões das lâmpadas, roda de cores, brancos, brilho e chaves.
 
 São NSViews colocadas dentro de itens do menu. O menu continua aberto ao clicar, para
 dar para experimentar várias cores e ver a lâmpada mudando."""
 from __future__ import annotations
 
+import numpy as np
 import objc
 from AppKit import (NSBezierPath, NSColor, NSImage, NSImageView, NSMakeRect, NSSlider,
                     NSTrackingActiveAlways, NSTrackingArea, NSTrackingInVisibleRect,
                     NSTrackingMouseEnteredAndExited, NSTrackingMouseMoved, NSView)
 
-SIZE = 24      # diâmetro da bolinha
-GAP = 12       # espaço entre bolinhas
+WIDTH = 312    # largura dos controles do menu
 PAD_X = 18     # margem esquerda, alinhada com o texto dos itens do menu
 PAD_Y = 5
-COLUMNS = 8
-WIDTH = PAD_X * 2 + COLUMNS * SIZE + (COLUMNS - 1) * GAP
+PANE_H = 166   # altura da roda de cores e da lista de brancos
+WHEEL_D = 152  # diâmetro da roda
+ROW_H = 30     # linha da lista de brancos
 
 
 class Swatch:
-    def __init__(self, name, rgb, value):
+    def __init__(self, name, rgb, value, detail=""):
         self.name = name
         self.rgb = rgb       # cor desenhada (0..1)
         self.value = value   # o que vai para o callback
+        self.detail = detail
 
     def nscolor(self):
         r, g, b = self.rgb
         return NSColor.colorWithSRGBRed_green_blue_alpha_(r, g, b, 1.0)
 
 
-class SwatchGrid(NSView):
-    """Grade de bolinhas coloridas. Clique escolhe; passar o mouse mostra o nome."""
+def _tracking(view):
+    for a in list(view.trackingAreas()):
+        view.removeTrackingArea_(a)
+    opts = (NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways
+            | NSTrackingInVisibleRect)
+    view.addTrackingArea_(NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
+        view.bounds(), opts, view, None))
+
+
+def _point(view, event):
+    return view.convertPoint_fromView_(event.locationInWindow(), None)
+
+
+# ---------- roda de cores ----------
+def _hsv_rgb(h, s):
+    """h e s em arrays 0..1, valor 1 -> r, g, b."""
+    i = np.floor(h * 6).astype(int) % 6
+    f = h * 6 - np.floor(h * 6)
+    p, q, t = 1 - s, 1 - f * s, 1 - (1 - f) * s
+    one = np.ones_like(h)
+    r = np.choose(i, [one, q, p, p, t, one])
+    g = np.choose(i, [t, one, one, q, p, p])
+    b = np.choose(i, [p, p, t, one, one, q])
+    return r, g, b
+
+
+def _wheel_image(d, scale=2):
+    """Matiz em volta (vermelho à direita, sentido anti-horário), saturação do centro
+    (branco) para a borda."""
+    import Quartz as Q
+    from Foundation import NSData
+    n = int(d * scale)
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) + 0.5
+    dx, dy = (xx - n / 2) / (n / 2), (n / 2 - yy) / (n / 2)
+    r = np.hypot(dx, dy)
+    h = (np.degrees(np.arctan2(dy, dx)) % 360) / 360
+    rgb = np.stack(_hsv_rgb(h, np.clip(r, 0, 1)), axis=-1)
+    alpha = np.clip((1 - r) * n / 2 + 0.5, 0, 1)[..., None]  # borda suave
+    px = (np.concatenate([rgb * alpha, alpha], axis=-1) * 255 + 0.5).astype(np.uint8)
+    data = NSData.dataWithBytes_length_(px.tobytes(), px.nbytes)
+    img = Q.CGImageCreate(n, n, 8, 32, n * 4, Q.CGColorSpaceCreateWithName(Q.kCGColorSpaceSRGB),
+                          Q.kCGImageAlphaPremultipliedLast, Q.CGDataProviderCreateWithCFData(data),
+                          None, True, Q.kCGRenderingIntentDefault)
+    return NSImage.alloc().initWithCGImage_size_(img, (d, d))
+
+
+class ColorWheel(NSView):
+    """Roda de cores: clicar ou arrastar escolhe matiz (0..360, cor da tela) e saturação."""
+
+    @classmethod
+    @objc.python_method
+    def make(cls, on_pick, on_hover=None):
+        v = cls.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, PANE_H))
+        v.on_pick = on_pick
+        v.on_hover = on_hover
+        v.image = _wheel_image(WHEEL_D)
+        v.mark = None       # (h, s) escolhida, ou None
+        v.dragging = False
+        return v
+
+    def isFlipped(self):
+        return True
+
+    def acceptsFirstMouse_(self, event):
+        return True
+
+    @objc.python_method
+    def set_mark(self, hs):
+        if hs != self.mark:
+            self.mark = hs
+            self.setNeedsDisplay_(True)
+
+    @objc.python_method
+    def _rect(self):
+        return NSMakeRect((WIDTH - WHEEL_D) / 2, (PANE_H - WHEEL_D) / 2, WHEEL_D, WHEEL_D)
+
+    @objc.python_method
+    def _hs(self, event, clamp):
+        """(h, s) no ponto do mouse; fora da roda, None (ou a borda, se clamp)."""
+        import math
+        p = _point(self, event)
+        dx, dy = (p.x - WIDTH / 2) / (WHEEL_D / 2), (PANE_H / 2 - p.y) / (WHEEL_D / 2)
+        r = math.hypot(dx, dy)
+        if r > 1.04 and not clamp:
+            return None
+        return math.degrees(math.atan2(dy, dx)) % 360, min(1.0, r)
+
+    def drawRect_(self, dirty):
+        import colorsys
+        import math
+        from AppKit import NSCompositingOperationSourceOver, NSZeroRect
+        r = self._rect()
+        self.image.drawInRect_fromRect_operation_fraction_respectFlipped_hints_(
+            r, NSZeroRect, NSCompositingOperationSourceOver, 1.0, True, None)
+        edge = NSBezierPath.bezierPathWithOvalInRect_(r)
+        NSColor.labelColor().colorWithAlphaComponent_(0.15).setStroke()
+        edge.setLineWidth_(0.5)
+        edge.stroke()
+        if self.mark is None:
+            return
+        h, s = self.mark
+        x = WIDTH / 2 + math.cos(math.radians(h)) * s * WHEEL_D / 2
+        y = PANE_H / 2 - math.sin(math.radians(h)) * s * WHEEL_D / 2
+        dot = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(x - 8, y - 8, 16, 16))
+        NSColor.colorWithSRGBRed_green_blue_alpha_(*colorsys.hsv_to_rgb(h / 360, s, 1.0), 1.0).setFill()
+        dot.fill()
+        NSColor.whiteColor().setStroke()
+        dot.setLineWidth_(3)
+        dot.stroke()
+        ring = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(x - 9.5, y - 9.5, 19, 19))
+        NSColor.blackColor().colorWithAlphaComponent_(0.35).setStroke()
+        ring.setLineWidth_(0.75)
+        ring.stroke()
+
+    def updateTrackingAreas(self):
+        _tracking(self)
+        objc.super(ColorWheel, self).updateTrackingAreas()
+
+    @objc.python_method
+    def _hover(self, hs):
+        if self.on_hover:
+            self.on_hover(hs)
+
+    def mouseMoved_(self, event):
+        if not self.dragging:
+            self._hover(self._hs(event, False))
+
+    def mouseExited_(self, event):
+        self._hover(None)
+
+    @objc.python_method
+    def _pick(self, hs):
+        h, s = round(hs[0], 1), round(hs[1], 3)
+        self.set_mark((h, s))
+        self.on_pick(h, s)
+        self._hover((h, s))
+
+    def mouseDown_(self, event):  # sem isso o menu trata o clique e fecha
+        hs = self._hs(event, False)
+        self.dragging = hs is not None
+        if hs:
+            self._pick(hs)
+
+    def mouseDragged_(self, event):
+        if self.dragging:
+            self._pick(self._hs(event, True))
+
+    def mouseUp_(self, event):
+        if self.dragging:
+            self._pick(self._hs(event, True))
+        self.dragging = False
+
+
+class WhiteList(NSView):
+    """Lista de brancos: bolinha, nome e temperatura, como uma lista de ajustes."""
 
     @classmethod
     @objc.python_method
     def make(cls, swatches, on_pick, on_hover=None):
-        rows = (len(swatches) + COLUMNS - 1) // COLUMNS
-        h = PAD_Y * 2 + rows * SIZE + (rows - 1) * GAP
-        v = cls.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, h))
+        v = cls.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, PANE_H))
         v.swatches = swatches
         v.on_pick = on_pick
         v.on_hover = on_hover
@@ -51,59 +204,56 @@ class SwatchGrid(NSView):
         return True
 
     @objc.python_method
-    def _rect(self, i):
-        row, col = divmod(i, COLUMNS)
-        return NSMakeRect(PAD_X + col * (SIZE + GAP), PAD_Y + row * (SIZE + GAP), SIZE, SIZE)
+    def _row(self, i):
+        top = (PANE_H - ROW_H * len(self.swatches)) / 2
+        return NSMakeRect(PAD_X - 8, top + i * ROW_H, WIDTH - 2 * PAD_X + 16, ROW_H)
 
     @objc.python_method
     def _index_at(self, event):
-        p = self.convertPoint_fromView_(event.locationInWindow(), None)
-        for i in range(len(self.swatches)):
-            r = self._rect(i)
-            # área de clique um pouco maior que a bolinha
-            if r.origin.x - GAP / 2 <= p.x <= r.origin.x + SIZE + GAP / 2 and \
-               r.origin.y - GAP / 2 <= p.y <= r.origin.y + SIZE + GAP / 2:
-                return i
-        return None
-
-    @objc.python_method
-    def select(self, i):
-        self.selected = i
-        self.setNeedsDisplay_(True)
+        from AppKit import NSPointInRect
+        p = _point(self, event)
+        return next((i for i in range(len(self.swatches)) if NSPointInRect(p, self._row(i))), None)
 
     @objc.python_method
     def select_value(self, pred):
-        self.select(next((i for i, s in enumerate(self.swatches) if pred(s.value)), None))
+        i = next((i for i, s in enumerate(self.swatches) if pred(s.value)), None)
+        if i != self.selected:
+            self.selected = i
+            self.setNeedsDisplay_(True)
 
     def drawRect_(self, dirty):
-        edge = NSColor.labelColor().colorWithAlphaComponent_(0.18)
+        from AppKit import NSFont, NSFontAttributeName
+        from Foundation import NSString
+        font, small = NSFont.menuFontOfSize_(0), NSFont.systemFontOfSize_(11.5)
+        edge = NSColor.labelColor().colorWithAlphaComponent_(0.2)
         for i, sw in enumerate(self.swatches):
-            r = self._rect(i)
-            dot = NSBezierPath.bezierPathWithOvalInRect_(r)
+            r = self._row(i)
+            if i == self.selected or i == self.hover:
+                bg = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(NSMakeRect(
+                    r.origin.x, r.origin.y + 2, r.size.width, r.size.height - 4), 7, 7)
+                (NSColor.controlAccentColor().colorWithAlphaComponent_(0.18) if i == self.selected
+                 else NSColor.labelColor().colorWithAlphaComponent_(0.06)).setFill()
+                bg.fill()
+            cy = r.origin.y + ROW_H / 2
+            dot = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(PAD_X, cy - 9, 18, 18))
             sw.nscolor().setFill()
             dot.fill()
             edge.setStroke()
             dot.setLineWidth_(0.5)
             dot.stroke()
-            if i == self.selected or i == self.hover:
-                ring = NSBezierPath.bezierPathWithOvalInRect_(
-                    NSMakeRect(r.origin.x - 3.5, r.origin.y - 3.5, SIZE + 7, SIZE + 7))
-                if i == self.selected:
-                    NSColor.labelColor().setStroke()
-                    ring.setLineWidth_(2.0)
-                else:
-                    NSColor.secondaryLabelColor().setStroke()
-                    ring.setLineWidth_(1.0)
-                ring.stroke()
+            _text(sw.name, NSMakeRect(PAD_X + 28, cy - 9, 170, 18), font, NSColor.labelColor())
+            right = WIDTH - PAD_X - (22 if i == self.selected else 0)
+            w = NSString.stringWithString_(sw.detail).sizeWithAttributes_({NSFontAttributeName: small}).width
+            _text(sw.detail, NSMakeRect(right - w - 2, cy - 7.5, w + 4, 16), small, NSColor.secondaryLabelColor())
+            if i == self.selected:
+                check = _symbol_image("checkmark", 12, 0.3)
+                if check:
+                    _draw_image(_tinted(check, NSColor.controlAccentColor()),
+                                NSMakeRect(WIDTH - PAD_X - 16, cy - 8, 16, 16))
 
     def updateTrackingAreas(self):
-        for a in list(self.trackingAreas()):
-            self.removeTrackingArea_(a)
-        opts = (NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways
-                | NSTrackingInVisibleRect)
-        self.addTrackingArea_(NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
-            self.bounds(), opts, self, None))
-        objc.super(SwatchGrid, self).updateTrackingAreas()
+        _tracking(self)
+        objc.super(WhiteList, self).updateTrackingAreas()
 
     @objc.python_method
     def _set_hover(self, i):
@@ -111,7 +261,8 @@ class SwatchGrid(NSView):
             self.hover = i
             self.setNeedsDisplay_(True)
             if self.on_hover:
-                self.on_hover(None if i is None else self.swatches[i].name)
+                sw = None if i is None else self.swatches[i]
+                self.on_hover(sw and f"{sw.name} · {sw.detail}")
 
     def mouseMoved_(self, event):
         self._set_hover(self._index_at(event))
@@ -128,8 +279,51 @@ class SwatchGrid(NSView):
     def mouseUp_(self, event):
         i = self._index_at(event)
         if i is not None:
-            self.select(i)
+            self.selected = i
+            self.setNeedsDisplay_(True)
             self.on_pick(self.swatches[i].value)
+
+
+class ColourTabs(NSView):
+    """Abas "Cor" (roda de cores) e "Luz branca" (lista de brancos)."""
+    TABS = ("colour", "white")
+
+    @classmethod
+    @objc.python_method
+    def make(cls, wheel, whites):
+        from AppKit import NSSegmentedControl
+        seg = NSSegmentedControl.segmentedControlWithLabels_trackingMode_target_action_(
+            ["Cor", "Luz branca"], 0, None, None)  # 0 = escolhe um
+        seg.sizeToFit()
+        sh = seg.frame().size.height
+        top = 6
+        h = top + sh + 4 + PANE_H
+        v = cls.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, h))
+        seg.setTarget_(v)
+        seg.setAction_("changed:")
+        if hasattr(seg, "setSegmentDistribution_"):
+            seg.setSegmentDistribution_(2)  # partes iguais
+        seg.setFrame_(NSMakeRect(PAD_X, top, WIDTH - 2 * PAD_X, sh))
+        v.addSubview_(seg)
+        for pane in (wheel, whites):
+            pane.setFrameOrigin_((0, top + sh + 4))
+            v.addSubview_(pane)
+        v.seg, v.panes = seg, (wheel, whites)
+        v.set_tab("colour")
+        return v
+
+    def isFlipped(self):
+        return True
+
+    @objc.python_method
+    def set_tab(self, tab):
+        i = self.TABS.index(tab)
+        self.seg.setSelectedSegment_(i)
+        for j, pane in enumerate(self.panes):
+            pane.setHidden_(j != i)
+
+    def changed_(self, sender):
+        self.set_tab(self.TABS[sender.selectedSegment()])
 
 
 def _symbol(name, fallback):
@@ -187,42 +381,6 @@ class BrightnessSlider(NSView):
         self.slider.setDoubleValue_(value * 100)
 
 
-class ColorPanelTarget(objc.lookUpClass("NSObject")):
-    """Recebe as mudanças da roda de cores do macOS (NSColorPanel)."""
-
-    @classmethod
-    @objc.python_method
-    def make(cls, on_color):
-        t = cls.alloc().init()
-        t.on_color = on_color
-        return t
-
-    def colorChanged_(self, panel):
-        from AppKit import NSColorSpace
-        c = panel.color().colorUsingColorSpace_(NSColorSpace.sRGBColorSpace())
-        if c is not None:
-            self.on_color(c.hueComponent() * 360, c.saturationComponent(), c.brightnessComponent())
-
-
-def open_color_panel(target, h, s, v, title):
-    from AppKit import NSApp, NSColorPanel
-    panel = NSColorPanel.sharedColorPanel()
-    panel.setTarget_(None)  # não reenviar a cor atual ao abrir
-    panel.setShowsAlpha_(False)
-    try:
-        from AppKit import NSColorPanelModeWheel
-        panel.setMode_(NSColorPanelModeWheel)
-    except ImportError:
-        pass
-    panel.setColor_(NSColor.colorWithCalibratedHue_saturation_brightness_alpha_(h / 360, s, max(v, 0.05), 1))
-    panel.setContinuous_(True)
-    panel.setTarget_(target)
-    panel.setAction_("colorChanged:")
-    panel.setTitle_(title)
-    NSApp.activateIgnoringOtherApps_(True)
-    panel.makeKeyAndOrderFront_(None)
-
-
 def section_header(title):
     """Título de seção do menu (macOS 14+); em versões antigas, um item cinza normal."""
     from AppKit import NSMenuItem
@@ -231,7 +389,6 @@ def section_header(title):
     item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, None, "")
     item.setEnabled_(False)
     return item
-
 
 
 # ---------- cartões das lâmpadas ----------
@@ -392,12 +549,7 @@ class LightCards(NSView):
                   NSFont.systemFontOfSize_(10.5), NSColor.tertiaryLabelColor())
 
     def updateTrackingAreas(self):
-        for a in list(self.trackingAreas()):
-            self.removeTrackingArea_(a)
-        opts = (NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways
-                | NSTrackingInVisibleRect)
-        self.addTrackingArea_(NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
-            self.bounds(), opts, self, None))
+        _tracking(self)
         objc.super(LightCards, self).updateTrackingAreas()
 
     def mouseMoved_(self, event):
