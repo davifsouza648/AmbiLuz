@@ -1,4 +1,4 @@
-"""Encontra a janela do vídeo e captura só ela (mesmo com outras janelas por cima).
+"""Encontra a janela do vídeo e, dentro dela, o player.
 
 No navegador, a janela conta em tela cheia ou em qualquer tamanho, desde que a aba seja
 a página de um vídeo. Fora da tela cheia, VideoRegion acha o player pela parte da janela
@@ -10,40 +10,27 @@ import math
 import re
 
 import numpy as np
-import Quartz as Q
+
+from .platform import backend
+
+_win = backend("windows")
+list_windows, grab_window, app_label = _win.list_windows, _win.grab_window, _win.app_label
+PLAYERS, BROWSERS, STREMIO, IGNORE = _win.PLAYERS, _win.BROWSERS, _win.STREMIO, _win.IGNORE
 
 MIN_W, MIN_H = 400, 300
 
-# apps de vídeo: qualquer janela visível conta
-PLAYERS = {"VLC", "IINA", "QuickTime Player", "Infuse", "Infuse 7", "Infuse 8", "Plex", "Plex HTPC",
-           "Kodi", "mpv", "Movist", "Movist Pro", "Elmedia Player", "TV", "Jellyfin Media Player"}
-BROWSERS = {"Firefox", "Google Chrome", "Safari", "Arc", "Brave Browser", "Microsoft Edge", "Opera",
-            "Vivaldi", "Chromium", "Orion", "Zen", "Zen Browser", "Firefox Developer Edition"}
 # sites de vídeo: em tela cheia basta o nome no título; em janela, precisa ser a página de um vídeo
 VIDEO_SITES = ("YouTube", "Netflix", "Prime Video", "Disney+", "Max", "HBO", "Globoplay", "Twitch",
                "Crunchyroll", "Apple TV", "Paramount+", "Star+", "Pluto TV", "Vimeo", "Kick", "Mubi")
-# nunca são "vídeo em tela cheia"
-IGNORE = {"Finder", "Dock", "Window Server", "loginwindow", "Control Center", "Notification Center",
-          "Spotlight", "screencaptureui", "AmbiLuz", "Python", "Terminal", "iTerm2", "Code"}
 
 SOURCE_NAMES = {
     "stremio": "Stremio",
-    "players": "Players de vídeo (VLC, IINA, QuickTime…)",
+    "players": f"Players de vídeo ({_win.PLAYERS_HINT})",
     "browsers": "Sites de vídeo no navegador (YouTube, Netflix…)",
     "fullscreen": "Qualquer app em tela cheia (jogos…)",
 }
 # conteúdo com DRM sai preto na captura
 DRM_SITES = ("Netflix", "Prime Video", "Disney+", "Max", "HBO", "Apple TV", "Paramount+", "Star+", "Globoplay")
-
-
-def _displays():
-    err, ids, n = Q.CGGetActiveDisplayList(16, None, None)
-    return [Q.CGDisplayBounds(i) for i in ids[:n]] if err == 0 else [Q.CGDisplayBounds(Q.CGMainDisplayID())]
-
-
-def _is_fullscreen(b, displays) -> bool:
-    return any(abs(b["X"] - d.origin.x) < 2 and abs(b["Y"] - d.origin.y) < 2
-               and b["Width"] >= d.size.width - 2 and b["Height"] >= d.size.height - 2 for d in displays)
 
 
 def _site(title: str):
@@ -76,39 +63,25 @@ def find_target(sources: dict | None = None):
 
     em_janela=True quando é um navegador fora da tela cheia: aí só o player interessa."""
     sources = sources or {"stremio": True, "browsers": True}
-    opts = Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements
-    windows = Q.CGWindowListCopyWindowInfo(opts, Q.kCGNullWindowID) or []
-    displays = None
-    for w in windows:  # já vem da frente para trás
-        if w.get("kCGWindowLayer", 0) != 0:
+    for w in list_windows():  # da frente para trás
+        if w.w < MIN_W or w.h < MIN_H:
             continue
-        b = w.get("kCGWindowBounds", {})
-        if b.get("Width", 0) < MIN_W or b.get("Height", 0) < MIN_H:
-            continue
-        owner = w.get("kCGWindowOwnerName") or ""
-        title = w.get("kCGWindowName") or ""
-        wid = w["kCGWindowNumber"]
-        if owner == "Stremio":
+        if w.app in STREMIO:
             if sources.get("stremio"):
-                return wid, "Stremio", False
+                return w.id, "Stremio", False
             continue
-        if owner in PLAYERS:
+        if w.app in PLAYERS:
             if sources.get("players"):
-                return wid, owner, False
+                return w.id, app_label(w.app), False
             continue
-        if owner in IGNORE:
+        if w.app in IGNORE:
             continue
-        want_browser = owner in BROWSERS and sources.get("browsers")
-        if not (want_browser or sources.get("fullscreen")):
-            continue
-        displays = displays or _displays()
-        full = _is_fullscreen(b, displays)
-        if want_browser:
-            site = _site(title) if full else _video_page(title)
+        if w.app in BROWSERS and sources.get("browsers"):
+            site = _site(w.title) if w.fullscreen else _video_page(w.title)
             if site:
-                return wid, site, not full
-        if full and sources.get("fullscreen"):
-            return wid, (_site(title) if owner in BROWSERS else None) or owner, False
+                return w.id, site, not w.fullscreen
+        if w.fullscreen and sources.get("fullscreen"):
+            return w.id, (_site(w.title) if w.app in BROWSERS else None) or app_label(w.app), False
     return None
 
 
@@ -183,18 +156,3 @@ def _main_run(frac: np.ndarray, rel: float = 0.25, gap: int = 3):
         if last + 1 - start > best_len:
             best, best_len = (start, last + 1), last + 1 - start
     return best
-
-
-def grab_window(window_id: int, target_w: int = 160) -> np.ndarray | None:
-    """Captura a janela -> RGB float (h,w,3) pequeno."""
-    img = Q.CGWindowListCreateImage(Q.CGRectNull, Q.kCGWindowListOptionIncludingWindow, window_id,
-                                    Q.kCGWindowImageBoundsIgnoreFraming | Q.kCGWindowImageNominalResolution)
-    if img is None:
-        return None
-    w, h, bpr = Q.CGImageGetWidth(img), Q.CGImageGetHeight(img), Q.CGImageGetBytesPerRow(img)
-    if w == 0 or h == 0:
-        return None
-    data = Q.CGDataProviderCopyData(Q.CGImageGetDataProvider(img))
-    frame = np.frombuffer(data, np.uint8).reshape(h, bpr // 4, 4)[:, :w]
-    step = max(1, w // target_w)
-    return frame[::step, ::step, 2::-1].astype(np.float32) / 255.0  # BGRA -> RGB

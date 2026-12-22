@@ -1,0 +1,21 @@
+"""O que depende do sistema: janelas, captura, som e Spotify.
+
+Cada sistema tem os mesmos módulos, com as mesmas funções:
+
+windows  list_windows() -> [Window], da frente para trás
+         grab_window(id, target_w=160) -> RGB float32 (h, w, 3) de 0 a 1, ou None
+         PLAYERS, BROWSERS, STREMIO, SPOTIFY, IGNORE: nomes de apps, como em Window.app
+         app_label(app) -> nome para mostrar; PLAYERS_HINT: exemplos de players
+audio    AppAudio(app), uma ambiluz.audio.AudioBuffer com start() e stop()
+spotify  APP: o app para AppAudio
+         now_playing() -> (state, Track ou None); state None = sem resposta, vale o anterior
+         download(url) -> bytes; decode_image(data, size) -> RGB float32 (size, size, 3)
+"""
+import importlib
+import sys
+
+NAME = "macos" if sys.platform == "darwin" else "linux"
+
+
+def backend(module: str):
+    return importlib.import_module(f".{NAME}.{module}", __name__)

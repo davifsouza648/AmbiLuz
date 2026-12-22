@@ -1,8 +1,7 @@
 """Spotify: o que está tocando e as cores da música.
 
-O que está tocando é lido do app do Spotify no Mac por AppleScript, sem conta de
-desenvolvedor nem login. Na primeira vez o macOS pergunta se o AmbiLuz pode controlar o
-Spotify (Automação). Nunca abre o Spotify: só pergunta quando ele já está aberto.
+O que está tocando é lido do app do Spotify aberto no computador, sem conta de
+desenvolvedor nem login (veja platform/<sistema>/spotify.py). Nunca abre o Spotify.
 
 As cores vêm de dois lugares:
 * Canvas (a capa animada): o Spotify não oferece o vídeo por API, então ele é lido da
@@ -17,46 +16,27 @@ usam o leve tom que tiverem, reforçado: luz branca forte pulsando não fica bon
 from __future__ import annotations
 
 import math
-import subprocess
 import threading
 import time
-from dataclasses import dataclass, field
-
 from collections import deque
 
 import numpy as np
 
-from .capture import VideoRegion, grab_window
+from .capture import VideoRegion, grab_window, list_windows
 from .engine import rgb_to_hsv_arrays, thumbnail
+from .platform import backend
+from .platform.common import Track
 
-BUNDLE = "com.spotify.client"
+_app = backend("spotify")
+SPOTIFY = backend("windows").SPOTIFY   # nomes da janela do Spotify
+
+BUNDLE = _app.APP     # o app cujo som é capturado
 POLL = 1.0           # s entre perguntas ao Spotify
 MAX_COLOURS = 4
 MIN_SAT = 0.6        # saturação mínima das cores da paleta
 CANVAS_EVERY = 0.2   # s entre capturas da janela do Spotify
 CANVAS_SPAN = 2.0    # s de animação que formam a paleta do Canvas
 CANVAS_FRESH = 3.0   # s até a paleta do Canvas valer como atual
-
-SCRIPT = f'''if application id "{BUNDLE}" is running then
-    tell application id "{BUNDLE}"
-        with timeout of 3 seconds
-            set s to player state as text
-            if s is "stopped" then return s
-            set t to current track
-            return s & tab & (id of t) & tab & (name of t) & tab & (artist of t) & tab & (artwork url of t)
-        end timeout
-    end tell
-end if
-return "closed"'''
-
-
-@dataclass
-class Track:
-    id: str
-    name: str
-    artist: str
-    artwork: str
-    palette: list = field(default_factory=list)   # [(matiz na tela, saturação)], a mais presente primeiro
 
 
 class SpotifyWatcher(threading.Thread):
@@ -86,64 +66,28 @@ class SpotifyWatcher(threading.Thread):
             time.sleep(max(0.1, POLL - (time.monotonic() - t0)))
 
     def _poll(self):
-        r = subprocess.run(["/usr/bin/osascript", "-e", SCRIPT], capture_output=True, text=True, timeout=8)
-        if r.returncode != 0:
-            if "-1743" in r.stderr:  # o usuário não deixou controlar o Spotify
-                self.state = "denied"
-            elif "-1712" not in r.stderr:  # -1712: Spotify ocupado, tenta no próximo
-                print(f"[AmbiLuz] Spotify: {r.stderr.strip()}", flush=True)
+        state, track = _app.now_playing()
+        if state is None:  # não respondeu: vale o estado anterior
             return
-        parts = r.stdout.rstrip("\n").split("\t")
-        if len(parts) < 5:
-            self.state = parts[0] if parts[0] in ("stopped", "closed") else "stopped"
-            return
-        state, tid, name, artist, art = parts[:5]
-        if self.track is None or self.track.id != tid:
-            track = Track(tid, name, artist, art)
-            track.palette = self._palette(art)
+        if track and (self.track is None or self.track.id != track.id):
+            track.palette = self._palette(track.artwork)
             self.track = track
-        self.state = state if state in ("playing", "paused") else "stopped"
+        self.state = state
 
     def _palette(self, url):
         if not url.startswith("https://"):
             return []
         if url not in self.palettes:
             try:
-                self.palettes[url] = cover_palette(download(url))
+                self.palettes[url] = cover_palette(_app.download(url))
             except Exception as e:
                 print(f"[AmbiLuz] capa do álbum: {e!r}", flush=True)
                 return []
         return self.palettes[url]
 
 
-def download(url):
-    """Baixa pelo macOS (certificados do sistema; o Python do app não traz os dele)."""
-    from Foundation import NSURL, NSData
-    data, err = NSData.dataWithContentsOfURL_options_error_(NSURL.URLWithString_(url), 0, None)
-    if data is None:
-        raise ConnectionError(str(err.localizedDescription()) if err else "falha no download")
-    return data
-
-
-def _pixels(data, size=48) -> np.ndarray:
-    """Imagem (JPEG/PNG, NSData) -> RGB float (size, size, 3)."""
-    import Quartz as Q
-    from AppKit import NSBitmapImageRep
-    rep = NSBitmapImageRep.imageRepWithData_(data)
-    if rep is None:
-        raise ValueError("imagem inválida")
-    ctx = Q.CGBitmapContextCreate(None, size, size, 8, size * 4, Q.CGColorSpaceCreateWithName(Q.kCGColorSpaceSRGB),
-                                  Q.kCGImageAlphaPremultipliedLast)
-    Q.CGContextDrawImage(ctx, Q.CGRectMake(0, 0, size, size), rep.CGImage())
-    img = Q.CGBitmapContextCreateImage(ctx)
-    raw = Q.CGDataProviderCopyData(Q.CGImageGetDataProvider(img))
-    bpr = Q.CGImageGetBytesPerRow(img)
-    px = np.frombuffer(raw, np.uint8).reshape(size, bpr // 4, 4)[:, :size, :3]
-    return px.astype(np.float32) / 255.0
-
-
 def cover_palette(data) -> list:
-    return palette(_pixels(data).reshape(-1, 3))
+    return palette(_app.decode_image(data, 48).reshape(-1, 3))
 
 
 def palette(px: np.ndarray) -> list:
@@ -180,17 +124,8 @@ def palette(px: np.ndarray) -> list:
 
 def _spotify_window():
     """A janela principal do Spotify na tela (id), ou None."""
-    import Quartz as Q
-    opts = Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements
-    best, area = None, 0
-    for w in Q.CGWindowListCopyWindowInfo(opts, Q.kCGNullWindowID) or []:
-        if w.get("kCGWindowOwnerName") != "Spotify" or w.get("kCGWindowLayer", 0) != 0:
-            continue
-        b = w.get("kCGWindowBounds", {})
-        a = b.get("Width", 0) * b.get("Height", 0)
-        if b.get("Width", 0) >= 400 and b.get("Height", 0) >= 300 and a > area:
-            best, area = w["kCGWindowNumber"], a
-    return best
+    found = [w for w in list_windows() if w.app in SPOTIFY and w.w >= 400 and w.h >= 300]
+    return max(found, key=lambda w: w.w * w.h).id if found else None
 
 
 class CanvasReader(threading.Thread):
