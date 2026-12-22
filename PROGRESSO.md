@@ -2,7 +2,7 @@
 
 Legenda: `[x]` feito e testado · `[~]` feito, pendente de teste (motivo ao lado) · `[ ]` a fazer.
 
-**Agora:** Fase 3, branch `fase-3-video`. Fases 1 e 2 com o código pronto e testes manuais pendentes.
+**Agora:** Fase 4, branch `fase-4-spotify`. Fases 1 a 3 com o código pronto e testes manuais pendentes.
 
 ## Ambiente (conferido em 2026-12-22)
 
@@ -14,7 +14,7 @@ Legenda: `[x]` feito e testado · `[~]` feito, pendente de teste (motivo ao lado
 | Repositório | `main` em `11b813f`, igual à base do plano |
 | Já instalados | PyGObject, GStreamer, `pipewiresrc`, `pw-record`, `pw-dump`, `pw-link` |
 | Rede | cabo, `192.168.0.0/24`, firewalld na zona `FedoraWorkstation` |
-| Apps para testar | Brave (rpm), Spotify e Stremio (Flatpak). Não há Firefox, Chrome, VLC, mpv nem Haruna |
+| Apps para testar | Firefox (`/opt/firefox`), Brave (rpm), Spotify e Stremio (Flatpak). Não há Chrome, Chromium, VLC, mpv nem Haruna |
 
 Ambiente de desenvolvimento: `python3 -m venv --system-site-packages .venv`, depois
 `.venv/bin/pip install -r requirements-linux.txt pytest`. Testes: `.venv/bin/python -m pytest`.
@@ -25,8 +25,11 @@ Ambiente de desenvolvimento: `python3 -m venv --system-site-packages .venv`, dep
 |---|---|---|
 | 1 | `r["success"]`, `r["result"]["qrcode"]` | Erro confirmado: `{"success": false, "code": "USERCODE_INCORRECT", "msg": …}`. Sucesso: falta um código de verdade |
 | 1 | `ip` da nuvem pode ser o público | Não usamos esse campo. Conferir no primeiro login, só por registro |
-| 3 | `stackingOrder` vem de trás para frente | a fazer |
-| 3 | Netflix sai preto na captura | a fazer |
+| 3 | `stackingOrder` vem de trás para frente | Confirmado no Plasma 6.7.4; o script inverte |
+| 3 | `resourceClass` dos apps | Vistos: `firefox`, `brave-browser`, `com.stremio.Stremio`, `spotify`. Do `.desktop`, sem ver na tela: VLC, mpv, Haruna, Chrome, Chromium |
+| 3 | `position` e `size` do stream são do compositor, não pixels | Confirmado em 100% e 125% |
+| 3 | `restore_token` vale uma vez | Confirmado: vem um novo a cada `Start`, e o anterior é trocado |
+| 3 | Netflix sai preto na captura | pendente: precisa da sua conta |
 | 4 | Nome no D-Bus igual no Flatpak e no nativo | a fazer |
 | 4 | `node.dont-fallback` e `node.dont-reconnect` evitam o microfone | a fazer |
 
@@ -38,6 +41,13 @@ Ambiente de desenvolvimento: `python3 -m venv --system-site-packages .venv`, dep
 - **`update_device_cache()` sem as consultas extras.** Ele faz 4 chamadas por aparelho
   (especificações, estratégia…) que só servem para controlar pela nuvem, e uma falha em qualquer
   uma derruba a lista inteira. Elas são desligadas; ficam a lista e o cômodo das lâmpadas.
+
+- **Pipeline do GStreamer.** O KWin informa uma proporção de pixel absurda (1/2147483647), e o
+  `videoscale` do plano falhava com "negotiation problem". Largura e altura agora são fixas, sem
+  bordas. O limite de 15 quadros/s é pedido ao próprio KWin (`max-framerate`), não só ao `videorate`.
+- **Recorte pela `clientGeometry`,** não pela `frameGeometry`: a barra de título fica de fora.
+- **O script do KWin responde para o endereço único da conexão,** não para o nome `local.ambiluz.app`.
+  Assim um diagnóstico e o app aberto não recebem a lista um do outro. O nome fica para a instância única.
 
 ## Fase 1: login por QR code
 
@@ -94,19 +104,30 @@ Decisões:
 ## Fase 3: vídeo no Nobara
 
 - [x] 3.0 Conferir o ambiente (KDE com Wayland, nada a instalar)
-- [ ] 3.1 Rede: `python -m ambiluz.discovery` e firewall. Já visto: a varredura acha 2 aparelhos Tuya (3.3)
-  e a zona `FedoraWorkstation` já libera 1025-65535 em UDP e TCP, então não há porta a abrir
-- [ ] 3.2 Janelas: serviço D-Bus e script do KWin
-- [ ] 3.3 Captura: portal ScreenCast e PipeWire
+- [x] 3.1 Rede: `python -m ambiluz.discovery` acha 2 aparelhos Tuya (3.3). A zona `FedoraWorkstation`
+  já libera 1025-65535 em UDP e TCP: não há porta a abrir
+- [x] 3.2 Janelas: serviço D-Bus e script do KWin (lista em 12 ms, não deixa script carregado)
+- [~] 3.3 Captura: portal ScreenCast e PipeWire. Testada num KWin virtual isolado: cor exata, escala de
+  100% e 125%, janela tapada, segunda e terceira vez sem diálogo. **Pendente:** a sua tela
 
 Pronto quando:
 
-- [ ] YouTube em janela e em tela cheia, VLC e Stremio mudam a cor
-- [ ] Corte de cena sem atraso perceptível
-- [ ] Pausar por 20 s devolve a luz anterior
-- [ ] Reiniciar o app não pede permissão de novo
-- [ ] CPU em 1080p medida (meta: menos de 15% de um núcleo)
-- [ ] Netflix no Firefox e no Chrome testado
+- [~] YouTube em janela e em tela cheia, VLC e Stremio mudam a cor. **Pendente:** permissão e lâmpadas.
+  Já visto: o alvo certo é escolhido com Firefox, Brave e Stremio de verdade
+- [~] Corte de cena sem atraso perceptível. **Pendente:** olhar a lâmpada
+- [~] Pausar por 20 s devolve a luz anterior. **Pendente:** lâmpada (a regra tem teste automático)
+- [~] Reiniciar o app não pede permissão de novo. **Pendente:** a sua sessão
+- [~] CPU em 1080p medida (meta: menos de 15% de um núcleo). **Pendente:** a sua sessão. O pipeline
+  sozinho gastou de 1% a 2% na sessão virtual, com 1080p a 60 quadros/s
+- [~] Netflix no Firefox e no Chrome. **Pendente:** precisa da sua conta
+
+Decisões:
+
+- A captura liga quando há um vídeo na tela e desliga 15 s depois do último pedido de quadro.
+- O que estiver por cima do vídeo vira preto no quadro: não entra como cor nem como movimento.
+- Permissão negada ou compartilhamento encerrado: só volta quando o usuário pede.
+- A permissão é pedida ao ligar "Seguir o vídeo", não no meio do primeiro vídeo.
+- `runner.py` ganhou uma checagem de player tapado; no Mac ela sempre dá zero.
 
 ## Fase 4: Spotify no Nobara
 
