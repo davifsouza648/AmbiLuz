@@ -1,5 +1,7 @@
 tinytuya>=1.21
 numpy>=1.26
+tuya-device-sharing-sdk>=0.2.15
+segno>=1.6
 rumps>=0.4
 cryptography<44
 # pyobjc 13 traz o CoreMedia quebrado no macOS 15 (não acha a libswiftCoreMedia)

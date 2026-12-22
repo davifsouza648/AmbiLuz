@@ -13,7 +13,8 @@ setup(
     app=[os.path.join(ROOT, "app.py")],
     options={"py2app": {
         "iconfile": os.environ.get("AMBILUZ_ICON", os.path.join(ROOT, ".build", "AmbiLuz.icns")),
-        "packages": ["ambiluz", "tinytuya", "numpy", "rumps", "cryptography"],
+        "packages": ["ambiluz", "tinytuya", "numpy", "rumps", "cryptography",
+                     "tuya_sharing", "segno", "paho"],
         "includes": ["Quartz", "AppKit", "Foundation", "objc", "ScreenCaptureKit", "CoreMedia"],
         "excludes": ["tkinter", "PIL", "setuptools", "pip", "wheel", "py2app"],
         "plist": {
