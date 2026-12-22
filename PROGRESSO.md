@@ -193,3 +193,6 @@ Nada foi testado no Mac a partir do Nobara. A lista cresce a cada fase.
 - [ ] Fase 2: vídeo no navegador em janela e em tela cheia, Stremio ou VLC
 - [ ] Fase 2: Seguir o Spotify (cores da capa, do Canvas e pulso no grave)
 - [ ] Fase 2: luz fixa, brilho, renomear e apagar todas; nomes das cores nos cartões
+- [ ] Fases 3 a 5: vídeo em janela (o localizador do player e o `runner.py` mudaram um pouco), Spotify
+  e a roda de cores (a conta foi para `wheel.py`; os pixels são idênticos aos de antes)
+- [ ] Fase 6: `./install.sh` gera a versão 2.4
