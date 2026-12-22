@@ -156,3 +156,29 @@ def discover(use_cloud: bool = True) -> dict:
                 report["new"].append(light["name"])
         config.save(cfg)
     return report
+
+
+def main() -> int:
+    """python -m ambiluz.discovery: mostra as lâmpadas que respondem na rede, sem mudar nada."""
+    wiz = {}
+    t = threading.Thread(target=lambda: wiz.update(scan_wiz()))
+    t.start()
+    tuya = scan_tuya(max_age=0)
+    t.join()
+    lights = config.load()["lights"]
+    keys = {d.get("id") for d in config.load_cloud_devices() if d.get("key")}
+    for dev_id, info in tuya.items():
+        name = (lights.get(dev_id) or {}).get("name") or f"Tuya {dev_id[:4]}…"
+        key = "com chave" if dev_id in keys or (lights.get(dev_id) or {}).get("key") else "sem chave: entre na conta Tuya"
+        print(f"  - {name}: {info['ip']}, protocolo {info['version']}, {key}")
+    for mac, info in wiz.items():
+        print(f"  - {(lights.get(f'wiz:{mac}') or {}).get('name') or 'WiZ ' + mac[-4:].upper()}: {info['ip']}, WiZ")
+    if not tuya and not wiz:
+        print("Nenhuma lâmpada respondeu. Elas estão ligadas no interruptor e na mesma rede?\n"
+              "Se estiverem, o firewall pode estar bloqueando: o Tuya anuncia nas portas UDP 6666, 6667 e 7000.")
+    return 0 if tuya or wiz else 1
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())
