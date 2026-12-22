@@ -1,4 +1,4 @@
-"""O app do Linux: ícone na bandeja, janela, avisos e saída limpa."""
+"""O app do Linux: ícone na bandeja, painel, avisos e saída limpa."""
 from __future__ import annotations
 
 import os
@@ -12,11 +12,11 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from .. import config
 from ..controller import Controller, View
-from ..platform.linux import instance
+from ..platform.linux import instance, kwin
 from ..platform.linux.bus import APP_ID
 from .account import AccountDialog
 from .widgets import draw_bulb, faded, qcolor
-from .window import MainWindow
+from .panel import SHADOW, TITLE, Panel
 
 TICK_MS = 500
 TRAY_WAIT_MS = 15000
@@ -61,29 +61,31 @@ class App(View):
         self.boxes = {}              # avisos abertos: texto -> caixa
         self.icon_key = None
         self.ctl = Controller(self)
-        self.window = MainWindow(self.ctl, self.open_account, self.quit, hides=QSystemTrayIcon.isSystemTrayAvailable)
+        self.panel = Panel(self.ctl, self.open_account, self.quit, hides=QSystemTrayIcon.isSystemTrayAvailable)
+        self.placer = kwin.popup(TITLE, SHADOW)   # encosta o painel na barra do Plasma
         self.tray = QSystemTrayIcon()
         menu = self.menu = QMenu()
-        menu.addAction("Abrir", self.show_window)
+        menu.addAction("Abrir", self.show_panel)
         self.all = menu.addAction("Apagar todas", self._toggle_all)
         menu.addSeparator()
         menu.addAction("Sair", self.quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_clicked)
-        bridge.show.connect(self.show_window)
+        bridge.show.connect(self.show_panel)
         bridge.quit.connect(self.quit)
         self.timer = QTimer(interval=TICK_MS, timeout=self.tick)
 
     def start(self, background=False):
+        self.placer.start()
         self.tick()
         self.tray.show()
         self.timer.start()
         self.ctl.start()
         if not background:
-            self.show_window()
-        else:   # no começo da sessão a bandeja demora a existir; sem ela, só resta a janela
+            self.show_panel()
+        else:   # no começo da sessão a bandeja demora a existir; sem ela, o painel fica aberto
             QTimer.singleShot(TRAY_WAIT_MS, lambda: None if QSystemTrayIcon.isSystemTrayAvailable()
-                              else self.show_window())
+                              else self.show_panel())
 
     # ---------- View ----------
     def post(self, fn):
@@ -92,22 +94,22 @@ class App(View):
     def alert(self, title, text):
         if text in self.boxes or self.closing:
             return
-        box = self.boxes[text] = QMessageBox(self.window if self.window.isVisible() else None)
+        box = self.boxes[text] = QMessageBox()
         box.setWindowTitle(title)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(text)
         box.finished.connect(lambda _: (self.boxes.pop(text, None), box.deleteLater()))
-        box.open()
+        box.show()
 
     def welcome(self):
-        self.show_window()   # a janela vazia já explica e oferece o login
+        self.show_panel()   # o painel vazio já explica e oferece o login
 
     # ---------- ações ----------
     def tick(self):
         if self.closing:
             return
         self.ctl.tick()
-        self.window.refresh()
+        self.panel.refresh()
         s = self.ctl.status()
         text = self.qt.palette().windowText().color()
         rgb = tuple(round(c * 12) / 12 for c in s.rgb) if s.rgb else None   # menos trocas de ícone
@@ -129,28 +131,29 @@ class App(View):
     def _tray_clicked(self, reason):
         if reason != QSystemTrayIcon.ActivationReason.Trigger:
             return
-        if self.window.isActiveWindow():
-            self.window.close()
-        else:
-            self.show_window()
+        if self.panel.isVisible():
+            self.panel.hide()
+        elif not self.panel.just_hidden():
+            self.show_panel()
 
-    def show_window(self, token=""):
+    def show_panel(self, token=""):
         if self.closing:
             return
         if token:   # o Qt usa e apaga a variável ao pedir o foco
             os.environ["XDG_ACTIVATION_TOKEN"] = token
-        self.window.show()
-        self.window.raise_()
-        self.window.activateWindow()
+        self.panel.show()
+        self.panel.raise_()
+        self.panel.activateWindow()
 
     def open_account(self):
         if self.account is None:
-            self.account = AccountDialog(self.window)
+            self.account = AccountDialog()
             self.account.linked.connect(self.ctl.link_session)
             self.account.keys.connect(self.ctl.link_access_id)
-        self.show_window()
+        self.panel.hide()
         self.account.show()
         self.account.raise_()
+        self.account.activateWindow()
 
     def quit(self):
         """Devolve as lâmpadas à luz normal em outra thread, para a interface não travar, e sai."""
@@ -160,8 +163,9 @@ class App(View):
         self.timer.stop()
         if self.account:
             self.account.reject()
-        self.window.hide()
+        self.panel.hide()
         self.tray.hide()
+        self.placer.stop()
 
         def work():
             try:

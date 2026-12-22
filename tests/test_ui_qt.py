@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from ambiluz import cloud_qr, config, controller  # noqa: E402
 from ambiluz.platform.linux import autostart  # noqa: E402
 from ambiluz.ui_qt import app as ui  # noqa: E402
+from ambiluz.ui_qt import panel  # noqa: E402
 from ambiluz.ui_qt.account import AccountDialog  # noqa: E402
 
 
@@ -48,10 +49,11 @@ def app(qt, monkeypatch):
     a.sent = []
     a.ctl.manual.send = lambda lid, info, action: a.sent.append((lid, action))
     a.ctl.manual.read_state = lambda lights: None
-    a.window.show()
+    a.panel.show()
+    qt.processEvents()
     yield a
     a.closing = True
-    a.window.hide()
+    a.panel.hide()
     a.tray.hide()
 
 
@@ -63,17 +65,17 @@ def click(widget, pos=None):
 
 
 def test_cartoes_escolha_e_ligar(app):
-    w = app.window
-    assert list(w.cards.items) == ["a", "b"] and w.name.text() == "Teto"
-    click(w.cards.items["b"], QPoint(80, 20))
-    assert app.ctl.selected == "b" and w.name.text() == "TV"
+    w = app.panel
+    assert list(w.cards.items) == ["a", "b"] and w.header.text() == "Teto · Sala"
+    click(w.cards.items["b"], QPoint(60, 70))
+    assert app.ctl.selected == "b" and w.header.text() == "TV · Sala"
     assert [c.isChecked() for c in w.cards.items.values()] == [False, True]
     click(w.cards.items["a"].button)
     assert app.sent[-1] == ("a", ("power", False)) and app.ctl.selected == "a"
 
 
 def test_desenha_tudo_sem_erro(app, capfd):
-    w = app.window
+    w = app.panel
     app.ctl.live["b"] = {"on": False}
     app.tick()
     for tab in (0, 1):
@@ -82,24 +84,24 @@ def test_desenha_tudo_sem_erro(app, capfd):
     # o miolo da roda é desenhado: vermelho à direita, na tela de verdade
     w.tabs.setCurrentIndex(0)
     img, c = w.wheel.grab().toImage(), w.wheel._center()
-    assert img.pixelColor(int(c.x()) + 84, int(c.y())).red() > 240
+    assert img.pixelColor(int(c.x()) + 74, int(c.y())).red() > 240
     assert "Traceback" not in capfd.readouterr().err
 
 
 def test_roda_de_cores_brancos_e_brilho(app):
-    w = app.window
+    w = app.panel
     w.tabs.setCurrentIndex(0)
-    click(w.wheel, w.wheel._center() + QPointF(80, 0))
+    click(w.wheel, w.wheel._center() + QPointF(70, 0))
     lid, (kind, h, s, v) = app.sent[-1]
     assert (lid, kind) == ("a", "colour") and s > 0.85
-    assert w.colour.text() == "Vermelho" and w.wheel.mark[0] == 0
+    assert w.header.text() == "Vermelho" and w.wheel.mark[0] == 0
     n = len(app.sent)
     click(w.wheel, QPointF(2, 2))               # canto, fora da roda
     assert len(app.sent) == n
-    w.whites._pick(w.whites.item(2))
+    w.whites.rows[4000].click()
     assert app.sent[-1][1][0] == "white" and app.sent[-1][1][2] == 4000 and w.wheel.mark is None
     w.level.setValue(35)
-    assert app.sent[-1][1] == ("white", 0.35, 4000) and w.percent.text() == "35%"
+    assert app.sent[-1][1] == ("white", 0.35, 4000)
 
 
 def test_atualizar_a_tela_nao_manda_comando(app):
@@ -110,9 +112,9 @@ def test_atualizar_a_tela_nao_manda_comando(app):
 
 
 def test_chaves_de_video_e_spotify(app, monkeypatch):
-    w = app.window
+    w = app.panel
     w.follow.click()
-    assert app.ctl.mode() == "video" and w.level_label.text() == "Brilho no vídeo"
+    assert app.ctl.mode() == "video" and w.level.accessibleName() == "Brilho no vídeo"
     w.follow.click()
     assert app.ctl.mode() == "fixed" and not w.follow.isChecked()
     monkeypatch.setattr(app.ctl, "_music_add", lambda lid: None)
@@ -124,8 +126,8 @@ def test_botoes_e_menus(app, monkeypatch):
     calls = []
     for name in ("search", "toggle_all", "retry_capture", "identify"):
         monkeypatch.setattr(app.ctl, name, lambda *a, n=name: calls.append((n, a)))
-    # refaz a janela com os métodos trocados
-    w = ui.MainWindow(app.ctl, lambda: calls.append(("conta", ())), lambda: None)
+    # refaz o painel com os métodos trocados
+    w = ui.Panel(app.ctl, lambda: calls.append(("conta", ())), lambda: None)
     w.look.click()
     w.all.click()
     w.retry.click()
@@ -139,13 +141,58 @@ def test_botoes_e_menus(app, monkeypatch):
     assert config.load()["profile"] == "cinema" and config.load()["sources"]["fullscreen"] is True
 
 
+def test_clicar_e_arrastar_o_brilho(app):
+    w = app.panel.level
+    a, b = w._span()
+    click(w, QPointF(b + 5, 17))
+    assert w.value() == 100 and app.sent[-1][1][1] == 1.0
+    click(w, QPointF(a, 17))
+    assert w.value() == 1 and not w.isSliderDown()
+
+
+def test_fecha_ao_perder_o_foco_menos_com_submenu(app, monkeypatch):
+    w = app.panel
+    monkeypatch.setattr(w, "isActiveWindow", lambda: False)
+    monkeypatch.setattr(w, "hides", lambda: True)
+    popup = [object()]
+    monkeypatch.setattr(panel.QApplication, "activePopupWidget", lambda: popup[0])
+    w._hide_if_left()
+    assert w.isVisible()
+    popup[0] = None
+    w._hide_if_left()
+    assert not w.isVisible() and w.just_hidden()
+    app._tray_clicked(ui.QSystemTrayIcon.ActivationReason.Trigger)   # o mesmo clique que tirou o foco
+    assert not w.isVisible()
+    w.hidden_at -= 1
+    app._tray_clicked(ui.QSystemTrayIcon.ActivationReason.Trigger)
+    assert w.isVisible()
+    app._tray_clicked(ui.QSystemTrayIcon.ActivationReason.Trigger)
+    assert not w.isVisible()
+
+
+def test_painel_acompanha_o_conteudo(app, qt):
+    qt.processEvents()
+    tall, width = app.panel.height(), app.panel.width()
+    config.update_light("a", name="Um nome de lâmpada comprido demais para caber em qualquer lugar do painel")
+    app.ctl.cfg = config.load()
+    app.panel.refresh()
+    qt.processEvents()
+    assert app.panel.width() == width == panel.WIDTH + 2 * panel.SHADOW
+    config.update(lights={})
+    app.ctl.cfg = config.load()
+    app.ctl.select(None)
+    app.panel.refresh()
+    qt.processEvents()
+    assert app.panel.height() < tall - 200
+
+
 def test_sem_lampada_oferece_a_conta(app, qt):
     config.update(lights={})
     app.ctl.cfg = config.load()
     app.ctl.select(None)
-    app.window.refresh()
-    w = app.window
-    assert w.empty.isVisible() and w.enter.isVisible() and not w.panel.isVisible() and not w.scroll.isVisible()
+    app.panel.refresh()
+    w = app.panel
+    assert w.empty.isVisible() and w.enter.isVisible() and not w.lamp.isVisible() and not w.scroll.isVisible()
 
 
 def test_avisos_repetidos_abrem_uma_caixa_so(app):
@@ -237,3 +284,49 @@ def test_abrir_ao_iniciar(tmp_path, monkeypatch):
     autostart.set_enabled(False)
     autostart.set_enabled(False)
     assert not autostart.enabled()
+
+
+# ---------- posição do painel (kwin_popup.js com um KWin de mentira) ----------
+@pytest.mark.parametrize("bar, cursor, expected", [
+    # tela 1920x1080, painel 300x600 com sombra de 16: a borda visível fica a 4 da barra; a barra
+    # flutuante é 10 maior que o espaço que reserva
+    ("bottom", (1500, 1050), (1350, 1006 - 600 + 12)),
+    ("bottom", (1910, 1050), (1920 - 300 + 12, 1006 - 600 + 12)),   # ícone no canto: não sai da tela
+    ("bottom", (0, 400), (1920 - 300 + 12, 1006 - 600 + 12)),       # aberto pelo menu: canto da bandeja
+    ("top", (1500, 10), (1350, 74 - 12)),
+    ("left", (20, 700), (74 - 12, 400)),
+    ("right", (1900, 700), (1846 - 300 + 12, 400)),
+    ("hidden", (1500, 1075), (1350, 1080 - 600 + 12)),              # barra que se esconde
+])
+def test_painel_encosta_na_barra(qt, bar, cursor, expected):
+    from pathlib import Path
+
+    from PySide6.QtQml import QJSEngine
+    area = {"bottom": (0, 0, 1920, 1016), "top": (0, 64, 1920, 1016), "left": (64, 0, 1856, 1080),
+            "right": (0, 0, 1856, 1080), "hidden": (0, 0, 1920, 1080)}[bar]
+    dock = {"bottom": (0, 1006, 1920, 74), "top": (0, 0, 1920, 74), "left": (0, 0, 74, 1080),
+            "right": (1846, 0, 74, 1080), "hidden": (0, 1079, 1920, 74)}[bar]
+    js = Path(ui.kwin.__file__).with_name("kwin_popup.js").read_text(encoding="utf-8")
+    for k, v in {"APP": "app", "TITLE": "Painel", "SHADOW": 16}.items():
+        js = js.replace(f"@{k}@", str(v))
+    rect = "{x: %s, y: %s, width: %s, height: %s}"
+    engine = QJSEngine()
+    r = engine.evaluate("""
+        var KWin = {PlacementArea: 0}, added, geometryChanged;
+        var dock = {dock: true, frameGeometry: %s};
+        var workspace = {stackingOrder: [dock], cursorPos: {x: %s, y: %s}, currentDesktop: 1, screenAt: function () { return {geometry: %s}; },
+            clientArea: function () { return %s; }, windowAdded: {connect: function (f) { added = f; }}};
+    """ % (rect % dock, *cursor, rect % (0, 0, 1920, 1080), rect % area) + js + """
+        function win(app) { return {resourceClass: app, caption: "Painel", frameGeometry: %s,
+                                    frameGeometryChanged: {connect: function (f) { geometryChanged = f; }}}; }
+        var other = win("outro"), w = win("app");
+        added(other); added(w);
+        var first = [w.frameGeometry.x, w.frameGeometry.y];
+        w.frameGeometry = {x: first[0], y: first[1], width: 300, height: 500};   // encolheu 100
+        geometryChanged();
+        [first[0], first[1], w.frameGeometry.y - first[1], other.frameGeometry.x, w.skipTaskbar].join()
+    """ % (rect % (7, 7, 300, 600)))
+    assert not r.isError(), r.toString()
+    x, y, grew, other, skip = r.toString().split(",")
+    assert (int(x), int(y)) == expected and other == "7" and skip == "true"
+    assert int(grew) == {"bottom": 100, "hidden": 100, "top": 0}.get(bar, 50)   # continua encostado
