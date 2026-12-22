@@ -2,7 +2,7 @@
 
 Legenda: `[x]` feito e testado · `[~]` feito, pendente de teste (motivo ao lado) · `[ ]` a fazer.
 
-**Agora:** Fase 1, branch `fase-1-login-qr`.
+**Agora:** Fase 3, branch `fase-3-video`. Fases 1 e 2 com o código pronto e testes manuais pendentes.
 
 ## Ambiente (conferido em 2026-12-22)
 
@@ -17,7 +17,7 @@ Legenda: `[x]` feito e testado · `[~]` feito, pendente de teste (motivo ao lado
 | Apps para testar | Brave (rpm), Spotify e Stremio (Flatpak). Não há Firefox, Chrome, VLC, mpv nem Haruna |
 
 Ambiente de desenvolvimento: `python3 -m venv --system-site-packages .venv`, depois
-`.venv/bin/pip install -r requirements.txt pytest`. Testes: `.venv/bin/python -m pytest`.
+`.venv/bin/pip install -r requirements-linux.txt pytest`. Testes: `.venv/bin/python -m pytest`.
 
 ## Itens [verificar]
 
@@ -68,18 +68,28 @@ Decisões:
 
 ## Fase 2: separar o código por plataforma
 
-- [ ] Mover o código do macOS para `platform/macos/`
-- [ ] `find_target()` sobre `list_windows()`
-- [ ] `PLAYERS`, `BROWSERS` e `IGNORE` por plataforma
-- [ ] Caminhos do Linux em `config.py`
-- [ ] `controller.py` (só o Linux usa)
-- [ ] Dependências divididas e `install.sh`
-- [ ] Testes: `_video_page`, `find_target`, `VideoRegion`, `palette`
+- [x] Mover o código do macOS para `platform/macos/` (`windows.py`, `audio.py`, `spotify.py`)
+- [x] `find_target()` sobre `list_windows()`
+- [x] `PLAYERS`, `BROWSERS`, `STREMIO`, `SPOTIFY` e `IGNORE` por plataforma
+- [x] Caminhos do Linux em `config.py`
+- [x] `controller.py` (só o Linux usa)
+- [x] Dependências divididas e `install.sh`
+- [x] Testes: `_video_page`, `find_target`, `VideoRegion`, `palette`, contrato dos backends, controlador
 
 Pronto quando:
 
-- [ ] Tudo em `ambiluz/`, fora `platform/macos` e `menuviews`, importa no Linux
-- [ ] Testes passam, e no Mac vídeo, Spotify e luz fixa seguem iguais
+- [x] Tudo em `ambiluz/`, fora `platform/macos` e `menuviews`, importa no Linux sem módulo falso
+  (cada módulo importado num processo limpo, em `tests/test_platform.py`)
+- [~] Testes passam (102). **Pendente:** confirmar no Mac que vídeo, Spotify e luz fixa seguem iguais.
+  Evidência daqui: com um `Quartz` simulado, o `find_target` e a busca da janela do Spotify antigos e
+  novos deram o mesmo resultado em 20.000 listas de janelas aleatórias
+
+Decisões:
+
+- `now_playing()` devolve `state = None` quando o app não respondeu: vale o estado anterior.
+- `AppAudio` é uma função em `audio.py` que carrega o backend só no uso, para não haver importação circular.
+- `Window` e `Track` ficam em `platform/common.py`.
+- A janela do QR do Mac ficou em `menuviews.py`, junto das outras peças de AppKit.
 
 ## Fase 3: vídeo no Nobara
 
@@ -131,7 +141,10 @@ Pronto quando:
 
 Nada foi testado no Mac a partir do Nobara. A lista cresce a cada fase.
 
-- [ ] Fase 1: `.venv/bin/pip install -r requirements.txt && .venv/bin/python app.py`, depois Ajustes →
+- [ ] Fase 1: `.venv/bin/pip install -r requirements-macos.txt && .venv/bin/python app.py`, depois Ajustes →
   Conta Tuya…: a janela do QR abre, conta o tempo, fecha sozinha ao concluir, e Cancelar funciona
 - [ ] Fase 1: em Conta Tuya…, o botão "Usar Access ID e Secret (avançado)…" abre o fluxo antigo
 - [ ] Fase 1: `./install.sh` empacota as bibliotecas novas (`tuya_sharing`, `segno`, `paho`)
+- [ ] Fase 2: vídeo no navegador em janela e em tela cheia, Stremio ou VLC
+- [ ] Fase 2: Seguir o Spotify (cores da capa, do Canvas e pulso no grave)
+- [ ] Fase 2: luz fixa, brilho, renomear e apagar todas; nomes das cores nos cartões
