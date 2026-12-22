@@ -1,0 +1,4 @@
+-r requirements.txt
+PySide6-Essentials>=6.8
+# PyGObject e GStreamer vêm do sistema: o venv precisa de --system-site-packages
+#   sudo dnf install python3-gobject gstreamer1-plugins-base pipewire-gstreamer pipewire-utils

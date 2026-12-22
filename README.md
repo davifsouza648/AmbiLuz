@@ -133,7 +133,7 @@ O estado das lâmpadas é lido de novo cada vez que o menu abre, então uma muda
 ## Desenvolvimento
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements-macos.txt
 .venv/bin/python app.py                                    # roda sem instalar
 .venv/bin/python -m ambiluz.cloud_qr CODIGO_DO_USUARIO     # busca as chaves com o QR code no terminal
 .venv/bin/python -m ambiluz.cloud_key ACCESS_ID SECRET     # o mesmo, pelo método alternativo

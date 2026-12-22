@@ -17,7 +17,7 @@ mkdir -p "$BUILD"
 [ -x "$BUILD/venv/bin/python" ] || python3 -m venv "$BUILD/venv"
 "$BUILD/venv/bin/pip" install -q --disable-pip-version-check --upgrade pip
 "$BUILD/venv/bin/pip" install -q --disable-pip-version-check --only-binary=cryptography \
-  -r "$SRC/requirements.txt" py2app pillow
+  -r "$SRC/requirements-macos.txt" py2app pillow
 
 echo "→ Desenhando o ícone…"
 "$BUILD/venv/bin/python" "$SRC/packaging/make_icon.py" "$BUILD/AmbiLuz.icns"
