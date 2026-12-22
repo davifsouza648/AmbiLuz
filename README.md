@@ -46,17 +46,17 @@ Precisa do KDE Plasma em Wayland, que é o padrão do Nobara. Em outros ambiente
 
 O script instala só na sua conta, sem `sudo`. Se faltar algum pacote do sistema (PyGObject, GStreamer ou PipeWire), ele mostra quais e pergunta antes de usar o `dnf`. Depois disso a pasta do projeto pode ser apagada.
 
-1. O AmbiLuz abre sozinho no fim; depois, use o menu de aplicativos ou o comando `ambiluz`. Um ícone de lâmpada fica na bandeja do sistema.
+1. O AmbiLuz abre sozinho no fim; depois, use o menu de aplicativos ou o comando `ambiluz`. Ele vive na bandeja do sistema: clique no ícone de lâmpada para abrir o painel, e fora dele (ou Esc) para fechar. Se o ícone ficar escondido na setinha ˄ da bandeja, dá para fixá-lo em *Configurar bandeja do sistema*.
 2. Lâmpadas Tuya: clique em **Entrar com a conta Tuya…** e siga [os passos da chave local](#lâmpadas-tuya-a-chave-local). Lâmpadas WiZ aparecem sozinhas.
 3. Escolha uma lâmpada e ligue **Seguir o vídeo**. O Plasma pergunta qual tela compartilhar: escolha o monitor onde você vê vídeos e deixe marcada a opção de permitir a restauração, para ele não perguntar de novo.
 
-Fechar a janela não fecha o app: ele continua na bandeja. Para sair, use **Ajustes → Sair**. **Ajustes → Abrir ao iniciar o sistema** faz ele abrir junto com a sessão.
+Para sair, use **Sair** no painel ou no botão direito do ícone. **Ajustes → Abrir ao iniciar o sistema** faz ele abrir junto com a sessão.
 
 ### O que muda em relação ao Mac
 
-- Os controles ficam numa janela, em vez de um menu.
+- O painel é o mesmo menu do Mac, encostado na barra do Plasma. No Wayland quem o posiciona é um pequeno script do KWin, que sai junto com o app.
 - A captura é do monitor inteiro, pelo portal do sistema, e o app usa só o pedaço da janela do vídeo. Enquanto há um vídeo na tela, o Plasma mostra o aviso de tela compartilhada; ele some 15 s depois que o vídeo acaba. Um vídeo num monitor que você não compartilhou não é visto.
-- Se você negar a permissão ou encerrar o compartilhamento, a janela do AmbiLuz mostra o botão **Tentar de novo**.
+- Se você negar a permissão ou encerrar o compartilhamento, o painel mostra o botão **Tentar de novo**.
 - Do Spotify, o app lê a música pelo D-Bus e o som pelo PipeWire, ligado só na saída do Spotify. O microfone nunca é usado. Serve para o Spotify nativo e o Flatpak.
 - Players reconhecidos: VLC, mpv, Haruna e Stremio. Navegadores: Firefox, Brave, Chrome e Chromium. Para ver com que nome o Plasma chama uma janela, rode `python -m ambiluz.platform.linux.windows` com o app aberto.
 
@@ -191,7 +191,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-macos.txt
 .venv/bin/pip install pytest && .venv/bin/python -m pytest # testes (não usam lâmpada nem a sua configuração)
 ```
 
-O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py`, o login por QR code em `ambiluz/cloud_qr.py`, o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py`, a captura do som em `ambiluz/audio.py`, a leitura do Spotify e das cores da capa em `ambiluz/spotify.py`, a reação à música em `ambiluz/music.py` e os cartões, a roda de cores, os brancos e as chaves do menu do Mac em `ambiluz/menuviews.py`. O que depende do sistema fica em `ambiluz/platform/`; as regras do app sem interface, em `ambiluz/controller.py` (por enquanto só o Linux usa); e a janela do Linux, em `ambiluz/ui_qt/`.
+O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py`, o login por QR code em `ambiluz/cloud_qr.py`, o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py`, a captura do som em `ambiluz/audio.py`, a leitura do Spotify e das cores da capa em `ambiluz/spotify.py`, a reação à música em `ambiluz/music.py` e os cartões, a roda de cores, os brancos e as chaves do menu do Mac em `ambiluz/menuviews.py`. O que depende do sistema fica em `ambiluz/platform/`; as regras do app sem interface, em `ambiluz/controller.py` (por enquanto só o Linux usa); e o painel do Linux, em `ambiluz/ui_qt/`.
 
 ## Limitações
 

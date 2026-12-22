@@ -2,7 +2,7 @@
 
 Legenda: `[x]` feito e testado · `[~]` feito, pendente de teste (motivo ao lado) · `[ ]` a fazer.
 
-**Agora:** código das seis fases pronto, branch `fase-6-fechamento`. Faltam os testes com lâmpada, conta e tela de verdade.
+**Agora:** código das seis fases pronto, branch `painel-na-bandeja`. Faltam os testes com lâmpada, conta e tela de verdade.
 
 ## Ambiente (conferido em 2026-12-22)
 
@@ -166,12 +166,16 @@ Pronto quando:
 - [~] Conta limpa: instalar funciona. **Pendente:** QR e "Seguir o vídeo" com a sua conta e lâmpadas
 - [~] Depois de reiniciar o PC, o app abre e as lâmpadas voltam ao modo anterior. **Pendente:** reiniciar.
   O arquivo de início automático tem teste, e o controlador religa vídeo e Spotify ao abrir
-- [~] Ícone na bandeja. **Pendente:** a sessão virtual não tem painel; os desenhos foram conferidos
+- [x] Ícone na bandeja e painel: conferidos num Plasma completo isolado, com cliques de um mouse virtual
+  (abrir, fechar, submenus, clicar fora), em tema claro e escuro
 
 Decisões:
 
 - PySide6 vem do pip (a versão do app não depende da do sistema). O estilo é o Fusion com as cores do Plasma.
-- Fechar a janela esconde; sem bandeja, fechar sai do app.
+- **Painel na bandeja em vez de janela** (pedido do Davi depois de usar): o desenho segue o menu do Mac,
+  sem barra de título nem botão na barra de tarefas. O `kwin_popup.js` o encosta na barra, centrado no
+  ícone clicado; aberto pelo menu de aplicativos, fica no canto. Clicar fora ou Esc fecha.
+- Sem bandeja, o painel não se esconde sozinho e fechar sai do app.
 - O atalho usa o Python do sistema num venv; se a versão mudar, avisa e pede `ambiluz --reinstalar`.
 - Um login feito durante uma busca na rede entra na fila em vez de se perder.
 
