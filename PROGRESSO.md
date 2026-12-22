@@ -41,20 +41,30 @@ Ambiente de desenvolvimento: `python3 -m venv --system-site-packages .venv`, dep
 
 ## Fase 1: login por QR code
 
-- [ ] `config.py`: `SESSION_PATH`, `load_session`, `save_session`, `clear_session`; `.gitignore`
-- [ ] `ambiluz/cloud_qr.py`
-- [ ] Testes com o SDK simulado
-- [ ] `discovery.py`: sessão QR, depois Access ID, depois `devices.json`
-- [ ] Linha de comando `python -m ambiluz.cloud_qr CODIGO`
-- [ ] Dependências em `requirements.txt` e `packaging/setup.py`
-- [ ] `app.py` do Mac: QR numa janela, método antigo em "avançado"
-- [ ] `TUYA_HELP`, mensagens de `_search_done` e README
+- [x] `config.py`: `SESSION_PATH`, `load_session`, `save_session`, `clear_session`; `.gitignore`
+- [x] `ambiluz/cloud_qr.py`
+- [x] Testes com um servidor Tuya simulado por baixo do SDK de verdade (criptografia incluída)
+- [x] `discovery.py`: sessão QR, depois Access ID, depois `devices.json`
+- [~] Linha de comando `python -m ambiluz.cloud_qr CODIGO`: testada com código errado no servidor
+  real e com o simulado; falta um código de verdade
+- [x] Dependências em `requirements.txt` e `packaging/setup.py` (o pacote `.app` só dá para gerar no Mac)
+- [~] `app.py` do Mac: QR numa janela, método antigo em "avançado". A lógica foi testada com
+  AppKit e rumps simulados; a janela de verdade só no Mac
+- [x] `TUYA_HELP`, mensagens de `_search_done` e README
 
 Pronto quando:
 
-- [ ] Dados vazios, comando, QR escaneado: lâmpadas com nome e cômodo
-- [ ] `python app.py` no Mac controla uma lâmpada com a chave do QR
-- [ ] Sem internet e com a rede local, as lâmpadas respondem
+- [~] Dados vazios, comando, QR escaneado: lâmpadas com nome e cômodo. **Pendente:** o Davi escanear
+- [~] `python app.py` no Mac controla uma lâmpada com a chave do QR. **Pendente:** testar no Mac
+- [~] Sem internet e com a rede local, as lâmpadas respondem. **Pendente:** precisa das chaves
+
+Decisões:
+
+- O e-mail da conta, que vem no login, não é salvo.
+- `devices.json` é mesclado, não substituído: chaves de outra conta ou do método antigo continuam.
+- Se o QR falhar e houver Access ID salvo, ele é usado na mesma busca.
+- Depois de 5 QRs seguidos sem leitura (15 min), o login desiste em vez de gerar QR para sempre.
+- Uma busca antiga que renova o token não sobrescreve um login mais novo.
 
 ## Fase 2: separar o código por plataforma
 
@@ -74,7 +84,8 @@ Pronto quando:
 ## Fase 3: vídeo no Nobara
 
 - [x] 3.0 Conferir o ambiente (KDE com Wayland, nada a instalar)
-- [ ] 3.1 Rede: `python -m ambiluz.discovery` e firewall
+- [ ] 3.1 Rede: `python -m ambiluz.discovery` e firewall. Já visto: a varredura acha 2 aparelhos Tuya (3.3)
+  e a zona `FedoraWorkstation` já libera 1025-65535 em UDP e TCP, então não há porta a abrir
 - [ ] 3.2 Janelas: serviço D-Bus e script do KWin
 - [ ] 3.3 Captura: portal ScreenCast e PipeWire
 
@@ -119,3 +130,8 @@ Pronto quando:
 ## Para conferir no Mac
 
 Nada foi testado no Mac a partir do Nobara. A lista cresce a cada fase.
+
+- [ ] Fase 1: `.venv/bin/pip install -r requirements.txt && .venv/bin/python app.py`, depois Ajustes →
+  Conta Tuya…: a janela do QR abre, conta o tempo, fecha sozinha ao concluir, e Cancelar funciona
+- [ ] Fase 1: em Conta Tuya…, o botão "Usar Access ID e Secret (avançado)…" abre o fluxo antigo
+- [ ] Fase 1: `./install.sh` empacota as bibliotecas novas (`tuya_sharing`, `segno`, `paho`)
