@@ -3,12 +3,14 @@ config.json
 devices.json
 tinytuya.json
 tinytuya.json*
+tuya_session.json
 snapshot.json
 
 # gerados
 __pycache__/
 *.pyc
 .venv/
+.pytest_cache/
 *.log
 AmbiLuz.app/
 .DS_Store

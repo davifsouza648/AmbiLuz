@@ -9,7 +9,8 @@ from pathlib import Path
 DATA_DIR = Path(os.environ.get("AMBILUZ_DATA") or Path.home() / "Library/Application Support/AmbiLuz")
 CONFIG_PATH = DATA_DIR / "config.json"
 DEVICES_PATH = DATA_DIR / "devices.json"   # lista da nuvem Tuya (tem as chaves locais)
-CLOUD_PATH = DATA_DIR / "tinytuya.json"    # Access ID/Secret do projeto Tuya
+CLOUD_PATH = DATA_DIR / "tinytuya.json"    # Access ID/Secret do projeto Tuya (método antigo)
+SESSION_PATH = DATA_DIR / "tuya_session.json"  # login por QR code (tem os tokens da conta)
 LOG_PATH = Path.home() / "Library/Logs/AmbiLuz.log"
 
 POSITIONS = {
@@ -135,6 +136,33 @@ def load_cloud():
 
 def save_cloud(access_id, secret, region):
     _write(CLOUD_PATH, {"apiKey": access_id, "apiSecret": secret, "apiRegion": region, "apiDeviceID": "scan"})
+
+
+def load_session():
+    """Sessão do login por QR code, ou None: {user_code, terminal_id, endpoint, token: {...}}."""
+    s = _read(SESSION_PATH, None)
+    ok = isinstance(s, dict) and isinstance(s.get("token"), dict) and s["token"].get("access_token")
+    return s if ok and s.get("user_code") and s.get("endpoint") else None
+
+
+def save_session(session: dict):
+    with _lock:
+        _write(SESSION_PATH, session)
+
+
+def update_session_token(terminal_id: str, token: dict):
+    """Grava o token renovado, se a sessão salva ainda for a mesma: uma busca antiga que termina
+    depois de um login novo (ou de sair da conta) não pode desfazê-lo."""
+    with _lock:
+        session = load_session()
+        if session and session.get("terminal_id") == terminal_id:
+            session["token"] = dict(token)
+            _write(SESSION_PATH, session)
+
+
+def clear_session():
+    with _lock:
+        SESSION_PATH.unlink(missing_ok=True)
 
 
 def load_cloud_devices() -> list:
