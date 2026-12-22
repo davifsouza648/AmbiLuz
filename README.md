@@ -52,14 +52,29 @@ São encontradas sozinhas, sem conta nem chave.
 
 ### Lâmpadas Tuya: a chave local
 
-Lâmpadas Tuya só aceitam comandos pela rede com uma `local_key`, que fica na nuvem da Tuya. Em **Ajustes → Conta Tuya…** o app pede o Access ID e o Access Secret, busca as chaves de todas as lâmpadas da conta e procura cada uma na rede. Para conseguir esses dados:
+Lâmpadas Tuya só aceitam comandos pela rede com uma `local_key`, que fica na nuvem da Tuya. O AmbiLuz busca as chaves de todas as lâmpadas da conta com um QR code, sem conta de desenvolvedor:
 
 1. Coloque as lâmpadas no app **Smart Life**. No caso da Elgin, passe do app Elgin Smart para o Smart Life. Elas continuam funcionando com o Google Home; é só vincular o Smart Life lá.
-2. Em https://platform.tuya.com, vá em **Cloud → Development → Create Cloud Project** e escolha Industry *Smart Home*, Development Method *Smart Home* e Data Center **Western America**.
-3. Dentro do projeto, abra **Devices → Link App Account → Add App Account** e escaneie o QR code pelo Smart Life (aba **Eu**, ícone de scan).
-4. Na aba **Overview**, copie o **Access ID** e o **Access Secret**.
+2. No Smart Life, abra **Eu → engrenagem → Conta e Segurança → Código do Usuário** e copie o código.
+3. No AmbiLuz, abra **Ajustes → Conta Tuya…**, digite o código e escaneie com o Smart Life o QR code que aparece. Confirme o login no celular.
 
-As chaves só mudam quando a lâmpada é pareada de novo. Nesse caso, use **Conta Tuya…** ou **Procurar lâmpadas na rede** outra vez.
+A nuvem só serve para buscar as chaves, os nomes e os cômodos. Os comandos vão direto para as lâmpadas pela rede da casa: elas respondem mesmo sem internet, e continuam respondendo se o login expirar.
+
+As chaves só mudam quando a lâmpada é pareada de novo. Nesse caso, ou para uma lâmpada nova, use **Procurar lâmpadas na rede**. Se o login tiver expirado, use **Conta Tuya…** outra vez.
+
+O login usa o SDK que a Tuya mantém para o Home Assistant, com o registro público dele. Se a Tuya um dia bloquear esse registro para outros apps, dá para usar outro na variável de ambiente `AMBILUZ_TUYA_CLIENT_ID` ou seguir o método abaixo.
+
+<details>
+<summary>Método alternativo: Access ID e Secret</summary>
+
+1. Em https://platform.tuya.com, vá em **Cloud → Development → Create Cloud Project** e escolha Industry *Smart Home*, Development Method *Smart Home* e Data Center **Western America**.
+2. Dentro do projeto, abra **Devices → Link App Account → Add App Account** e escaneie o QR code pelo Smart Life (aba **Eu**, ícone de scan).
+3. Na aba **Overview**, copie o **Access ID** e o **Access Secret**.
+4. Em **Ajustes → Conta Tuya…**, clique em **Usar Access ID e Secret (avançado)…** e cole os dois.
+
+Quem já usava este método não precisa mudar nada.
+
+</details>
 
 ## Uso
 
@@ -120,10 +135,12 @@ O estado das lâmpadas é lido de novo cada vez que o menu abre, então uma muda
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python app.py                                    # roda sem instalar
-.venv/bin/python -m ambiluz.cloud_key ACCESS_ID SECRET     # busca chaves pela linha de comando
+.venv/bin/python -m ambiluz.cloud_qr CODIGO_DO_USUARIO     # busca as chaves com o QR code no terminal
+.venv/bin/python -m ambiluz.cloud_key ACCESS_ID SECRET     # o mesmo, pelo método alternativo
+.venv/bin/pip install pytest && .venv/bin/python -m pytest # testes (não usam lâmpada nem a sua configuração)
 ```
 
-O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py`, o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py`, a captura do som em `ambiluz/audio.py`, a leitura do Spotify e das cores da capa em `ambiluz/spotify.py`, a reação à música em `ambiluz/music.py` e os cartões, a roda de cores, os brancos e as chaves do menu em `ambiluz/menuviews.py`.
+O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py`, o login por QR code em `ambiluz/cloud_qr.py`, o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py`, a captura do som em `ambiluz/audio.py`, a leitura do Spotify e das cores da capa em `ambiluz/spotify.py`, a reação à música em `ambiluz/music.py` e os cartões, a roda de cores, os brancos e as chaves do menu em `ambiluz/menuviews.py`.
 
 ## Limitações
 
