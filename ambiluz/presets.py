@@ -2,8 +2,8 @@
 
 Cada preset passa em círculo por uma lista de cores e pode respirar, tremular como fogo ou ter
 relâmpagos. sample() dá a cor de um instante, sem guardar estado: a interface usa a mesma conta
-para desenhar os botões. Com o mesmo preset em várias lâmpadas, cada uma fica um pouco adiante
-da outra, e a cor parece andar pelo cômodo.
+para desenhar os botões. Lâmpadas com o mesmo preset andam juntas: mesma cor, ao mesmo tempo, cada
+uma com o seu brilho.
 
 Quem manda as cores é o computador, então o movimento para quando o AmbiLuz fecha."""
 from __future__ import annotations
@@ -29,7 +29,6 @@ class Preset:
     breath: tuple = (1.0, 0.0)    # (s de cada respiração, quanto o brilho cai)
     flicker: tuple = (1.0, 0.0)   # (tremores por segundo, quanto o brilho cai)
     storm: float = 0.0      # s entre relâmpagos, em média
-    spread: float = 0.5     # distância entre uma lâmpada e a próxima, em passos
 
 
 PRESETS = {
@@ -37,8 +36,8 @@ PRESETS = {
     "por_do_sol": Preset("Pôr do sol", ((38, 0.95, 1.0), (22, 1.0, 0.95), (6, 0.9, 0.85), (340, 0.75, 0.8),
                                         (305, 0.7, 0.65), (340, 0.75, 0.8), (6, 0.9, 0.85), (22, 1.0, 0.95)), 9.0),
     "lareira": Preset("Lareira", ((16, 1.0, 1.0), (28, 0.95, 1.0), (10, 1.0, 0.85), (22, 1.0, 0.95)), 1.7,
-                      flicker=(5.0, 0.55), spread=1.3),
-    "vela": Preset("Vela", ((32, 0.85, 0.6), (28, 0.9, 0.55)), 4.0, flicker=(2.6, 0.3), spread=0.7),
+                      flicker=(5.0, 0.55)),
+    "vela": Preset("Vela", ((32, 0.85, 0.6), (28, 0.9, 0.55)), 4.0, flicker=(2.6, 0.3)),
     "lava": Preset("Lava", ((0, 1.0, 0.9), (14, 1.0, 1.0), (350, 1.0, 0.7), (24, 1.0, 0.95), (4, 1.0, 0.6)), 5.0,
                    breath=(11.0, 0.3)),
     # frios
@@ -51,11 +50,9 @@ PRESETS = {
     "tempestade": Preset("Tempestade", ((228, 0.9, 0.35), (245, 0.8, 0.28), (215, 0.75, 0.4)), 8.0,
                          breath=(6.0, 0.3), storm=9.0),
     # todas as cores e misturas
-    "arco_iris": Preset("Arco-íris", tuple((h, 1.0, 1.0) for h in range(0, 360, 60)), 6.0, even=True, spread=1.0),
-    "festa": Preset("Festa", tuple((h, 1.0, 1.0) for h in (330, 200, 50, 280, 120, 15, 230, 170)), 1.0, hold=0.75,
-                    spread=1.0),
-    "neon": Preset("Neon", ((315, 0.95, 1.0), (275, 0.95, 0.85), (190, 1.0, 1.0), (250, 0.95, 0.85)), 4.0, hold=0.3,
-                   spread=2.0),
+    "arco_iris": Preset("Arco-íris", tuple((h, 1.0, 1.0) for h in range(0, 360, 60)), 6.0, even=True),
+    "festa": Preset("Festa", tuple((h, 1.0, 1.0) for h in (330, 200, 50, 280, 120, 15, 230, 170)), 1.0, hold=0.75),
+    "neon": Preset("Neon", ((315, 0.95, 1.0), (275, 0.95, 0.85), (190, 1.0, 1.0), (250, 0.95, 0.85)), 4.0, hold=0.3),
     "algodao_doce": Preset("Algodão-doce", ((340, 0.5, 1.0), (290, 0.4, 0.95), (210, 0.45, 1.0), (265, 0.4, 0.9)),
                            7.0, breath=(8.0, 0.15)),
 }
@@ -84,9 +81,9 @@ def _lightning(p: Preset, t: float) -> float:
                 if since >= start), default=0.0)
 
 
-def sample(p: Preset, t: float, index: int = 0) -> tuple[float, float, float]:
-    """A cor do preset no instante t (s) para a lâmpada de número index: (matiz na tela, s, v)."""
-    pos = t / p.step + index * p.spread
+def sample(p: Preset, t: float) -> tuple[float, float, float]:
+    """A cor do preset no instante t (s): (matiz na tela, s, v)."""
+    pos = t / p.step
     n = math.floor(pos)
     f = max(0.0, (pos - n - p.hold) / (1 - p.hold))
     if not p.even:
@@ -96,9 +93,9 @@ def sample(p: Preset, t: float, index: int = 0) -> tuple[float, float, float]:
     h = h0 + ((h1 - h0 + 180) % 360 - 180) * f
     s, v = s0 + (s1 - s0) * f, v0 + (v1 - v0) * f
     period, depth = p.breath
-    v *= 1 - depth * (0.5 + 0.5 * math.cos(2 * math.pi * t / period + index * 1.3))
+    v *= 1 - depth * (0.5 + 0.5 * math.cos(2 * math.pi * t / period))
     speed, depth = p.flicker
-    v *= 1 - depth * _noise(t * speed + index * 31)
+    v *= 1 - depth * _noise(t * speed)
     if p.storm:
         flash = _lightning(p, t)
         s, v = s + (0.12 - s) * flash, v + (1 - v) * flash
@@ -167,18 +164,26 @@ class PresetRunner:
         return (ml.sender.sent if ml.sender else None), (None if ml.sender else (ml.error or "conectando"))
 
     def _loop(self):
+        groups = {}   # preset -> ids das lâmpadas conectadas que estão nele
         while self.thread is threading.current_thread():
             t0 = time.monotonic()
             with self.lock:
                 lights = [(self.lights[lid], self.presets[lid]) for lid in sorted(self.lights)]
-            count = {}
+            before, groups = groups, {}
             for ml, key in lights:
-                index = count[key] = count.get(key, -1) + 1   # entre as que têm o mesmo preset
+                if ml.sender:
+                    groups.setdefault(key, set()).add(ml.id)
+            colours = {key: sample(PRESETS[key], t0) for key in groups}   # uma conta só por preset
+            for ml, key in lights:
                 if ml.sender is None:
                     if not ml.connecting and t0 - ml.last_try > RETRY_EVERY:
                         threading.Thread(target=ml.connect, daemon=True).start()
                     continue
-                h, s, v = sample(PRESETS[key], t0, index)
+                if key not in colours:   # conectou neste instante: entra na próxima volta
+                    continue
+                h, s, v = colours[key]
                 ml.set_mode(None)
+                if len(groups[key]) > 1 and groups[key] != before.get(key):
+                    ml.sender.reset()    # alguém entrou ou saiu do grupo: todas reenviam juntas
                 ml.sender.submit(led_hue(h), s, max(0.01, v * ml.base["v"]))
             time.sleep(max(0.0, 1 / HZ - (time.monotonic() - t0)))

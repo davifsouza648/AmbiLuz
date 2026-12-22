@@ -1,7 +1,11 @@
 """As cores dos presets, sem lâmpada."""
+import threading
+import time
+
 import pytest
 
-from ambiluz.presets import PRESETS, sample
+from ambiluz import music
+from ambiluz.presets import PRESETS, PresetRunner, sample
 
 TIMES = [i / 20 for i in range(20 * 180)]   # três minutos, no ritmo em que o app calcula
 
@@ -9,7 +13,7 @@ TIMES = [i / 20 for i in range(20 * 180)]   # três minutos, no ritmo em que o a
 @pytest.mark.parametrize("key", PRESETS)
 def test_valores_validos_e_em_movimento(key):
     p = PRESETS[key]
-    got = [sample(p, t, i) for i in (0, 1, 3) for t in TIMES]
+    got = [sample(p, t) for t in TIMES]
     assert all(0 <= h < 360 and 0 <= s <= 1 and 0 < v <= 1 for h, s, v in got)
     assert max(v for _, _, v in got) > 0.55
     assert len({(round(h), round(v, 1)) for h, _, v in got}) > 8
@@ -42,6 +46,37 @@ def test_relampagos_sao_raros():
     assert all(b - a > 0.34 for a, b in zip(flashes, flashes[1:]))
 
 
-def test_varias_lampadas_ficam_defasadas():
-    for p in PRESETS.values():
-        assert any(sample(p, t, 0)[0] != pytest.approx(sample(p, t, 1)[0], abs=2) for t in TIMES[:400])
+class FakeBulb:
+    ip = version = last_error = None
+
+    def __init__(self):
+        self.lock, self.sent = threading.RLock(), []
+
+    def set_hsv(self, *hsv):
+        self.sent.append((time.monotonic(), *hsv))
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+def test_mesmo_preset_anda_sincronizado(monkeypatch):
+    """A segunda lâmpada entra depois e passa a mandar as mesmas cores, nos mesmos instantes."""
+    bulbs = {}
+    monkeypatch.setattr(music, "make_light", lambda lid, info: bulbs.setdefault(lid, FakeBulb()))
+    r = PresetRunner()
+    base = {"mode": "white", "h": 0, "s": 1, "kelvin": 2700, "v": 1.0}
+    try:
+        r.add("a", {}, base, "oceano")
+        time.sleep(0.4)
+        r.add("b", {}, {**base, "v": 0.5}, "festa")
+        time.sleep(0.2)
+        r.set_preset("b", "oceano")      # agora as duas têm o mesmo
+        start = time.monotonic() + 0.3
+        time.sleep(2.3)
+    finally:
+        r.stop()
+    a, b = ([x for x in bulbs[k].sent if x[0] > start] for k in "ab")
+    assert len(a) > 3 and len(b) > 3
+    for t in (start + 0.4 + i / 10 for i in range(14)):   # a cor em que cada uma está em cada instante
+        (_, ha, sa, va), (_, hb, sb, vb) = ([x for x in seq if x[0] <= t][-1] for seq in (a, b))
+        assert hue_gap(ha, hb) < 3 and abs(sa - sb) < 0.05 and abs(va * 0.5 - vb) < 0.03   # cada uma com seu brilho

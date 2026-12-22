@@ -171,7 +171,7 @@ A aba **Presets** tem cenas que se mexem sozinhas, sem vídeo nem música:
 - **Frios e natureza**: *Oceano* (vai e vem como ondas), *Aurora*, *Floresta* e *Tempestade* (azul-escuro com relâmpagos).
 - **Coloridos**: *Arco-íris* (todas as cores, devagar), *Festa* (uma cor por segundo), *Neon* e *Algodão-doce*.
 
-Clique para ligar e clique de novo para desligar: a lâmpada volta para a luz escolhida em *Cor* ou *Branco*. O controle de brilho é o máximo do preset. Com o mesmo preset em mais de uma lâmpada, elas ficam um pouco defasadas, e a cor parece andar pelo cômodo. Cada lâmpada pode ter o seu.
+Clique para ligar e clique de novo para desligar: a lâmpada volta para a luz escolhida em *Cor* ou *Branco*. O controle de brilho é o máximo do preset. Cada lâmpada pode ter o seu. Com o mesmo preset em duas ou mais, elas andam sincronizadas: mesma cor, ao mesmo tempo, cada uma com o seu brilho.
 
 *Tempestade* tem clarões. Evite se alguém em casa for sensível a luz piscando.
 
