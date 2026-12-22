@@ -1,7 +1,8 @@
 """Procura lâmpadas RGB na rede local.
 
 Tuya (Elgin Smart, Smart Life, Positivo, Nova Digital…): as lâmpadas anunciam o ID por
-broadcast UDP, mas só aceitam comandos com a chave local, que vem da nuvem Tuya.
+broadcast UDP, mas só aceitam comandos com a chave local, que vem da nuvem Tuya
+(login por QR code em cloud_qr.py, ou Access ID e Secret em cloud_key.py).
 WiZ (Philips WiZ e afins): respondem a broadcast na porta 38899 e não precisam de chave.
 """
 from __future__ import annotations
@@ -75,8 +76,26 @@ def scan_wiz(seconds: float = 2.0) -> dict:
     return found
 
 
-def fetch_cloud(creds: dict) -> list:
-    """Baixa a lista de dispositivos (com as chaves) da nuvem Tuya e guarda em devices.json."""
+def has_account() -> bool:
+    """Alguma conta Tuya vinculada, por QR code ou por Access ID."""
+    return bool(config.load_session() or config.load_cloud())
+
+
+def fetch_cloud() -> list:
+    """Baixa a lista de dispositivos (com as chaves) da nuvem Tuya e guarda em devices.json.
+
+    Usa o login por QR code; sem ele, ou se ele falhar, o Access ID e Secret salvos. Sem
+    nenhum dos dois, devolve []."""
+    session, creds = config.load_session(), config.load_cloud()
+    if session:
+        from . import cloud_qr
+        try:
+            return cloud_qr.refresh_devices(session)
+        except cloud_qr.LoginError:
+            if not creds:
+                raise
+    if not creds:
+        return []
     from . import cloud_key
     region, devs = cloud_key.fetch_devices(creds["apiKey"], creds["apiSecret"], region=creds.get("apiRegion"))
     config.save_cloud_devices(devs)
@@ -87,10 +106,9 @@ def discover(use_cloud: bool = True) -> dict:
     """Atualiza config["lights"] com tudo o que achar. Retorna um resumo para mostrar ao usuário."""
     report = {"online": set(), "new": [], "no_key": [], "cloud_error": None}
     cloud_devs = []
-    creds = config.load_cloud()
-    if creds and use_cloud:
+    if use_cloud:
         try:
-            cloud_devs = fetch_cloud(creds)
+            cloud_devs = fetch_cloud()
         except Exception as e:
             report["cloud_error"] = str(e)
     if not cloud_devs:
