@@ -111,7 +111,8 @@ class VideoRegion:
             self.prev, self.box, self.last_t = rgb, None, now
             self.heat = np.zeros(rgb.shape[:2], np.float32)
             return None
-        moving = np.abs(rgb - self.prev).max(axis=2) > self.DIFF
+        d = np.abs(rgb - self.prev)   # np.maximum: igual a max(axis=2), e bem mais rápido com 3 canais
+        moving = np.maximum(np.maximum(d[..., 0], d[..., 1]), d[..., 2]) > self.DIFF
         self.prev = rgb
         self.heat *= math.exp(-max(0.0, now - self.last_t) / self.HOT_TAU)
         self.last_t = now
