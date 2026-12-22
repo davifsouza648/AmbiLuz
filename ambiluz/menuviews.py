@@ -4,11 +4,12 @@ São NSViews colocadas dentro de itens do menu. O menu continua aberto ao clicar
 dar para experimentar várias cores e ver a lâmpada mudando."""
 from __future__ import annotations
 
-import numpy as np
 import objc
 from AppKit import (NSBezierPath, NSColor, NSImage, NSImageView, NSMakeRect, NSSlider,
                     NSTrackingActiveAlways, NSTrackingArea, NSTrackingInVisibleRect,
                     NSTrackingMouseEnteredAndExited, NSTrackingMouseMoved, NSView)
+
+from . import wheel
 
 WIDTH = 312    # largura dos controles do menu
 PAD_X = 18     # margem esquerda, alinhada com o texto dos itens do menu
@@ -44,31 +45,13 @@ def _point(view, event):
 
 
 # ---------- roda de cores ----------
-def _hsv_rgb(h, s):
-    """h e s em arrays 0..1, valor 1 -> r, g, b."""
-    i = np.floor(h * 6).astype(int) % 6
-    f = h * 6 - np.floor(h * 6)
-    p, q, t = 1 - s, 1 - f * s, 1 - (1 - f) * s
-    one = np.ones_like(h)
-    r = np.choose(i, [one, q, p, p, t, one])
-    g = np.choose(i, [t, one, one, q, p, p])
-    b = np.choose(i, [p, p, t, one, one, q])
-    return r, g, b
-
-
 def _wheel_image(d, scale=2):
     """Matiz em volta (vermelho à direita, sentido anti-horário), saturação do centro
     (branco) para a borda."""
     import Quartz as Q
     from Foundation import NSData
     n = int(d * scale)
-    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) + 0.5
-    dx, dy = (xx - n / 2) / (n / 2), (n / 2 - yy) / (n / 2)
-    r = np.hypot(dx, dy)
-    h = (np.degrees(np.arctan2(dy, dx)) % 360) / 360
-    rgb = np.stack(_hsv_rgb(h, np.clip(r, 0, 1)), axis=-1)
-    alpha = np.clip((1 - r) * n / 2 + 0.5, 0, 1)[..., None]  # borda suave
-    px = (np.concatenate([rgb * alpha, alpha], axis=-1) * 255 + 0.5).astype(np.uint8)
+    px = wheel.pixels(n)
     data = NSData.dataWithBytes_length_(px.tobytes(), px.nbytes)
     img = Q.CGImageCreate(n, n, 8, 32, n * 4, Q.CGColorSpaceCreateWithName(Q.kCGColorSpaceSRGB),
                           Q.kCGImageAlphaPremultipliedLast, Q.CGDataProviderCreateWithCFData(data),
