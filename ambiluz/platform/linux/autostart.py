@@ -1,4 +1,4 @@
-""""Abrir ao iniciar o sistema": o atalho em ~/.config/autostart."""
+"""Atalhos do AmbiLuz: o do menu de aplicativos e o "Abrir ao iniciar o sistema"."""
 from __future__ import annotations
 
 import os
@@ -38,6 +38,19 @@ def set_enabled(on: bool):
         path.unlink(missing_ok=True)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("[Desktop Entry]\nType=Application\nName=AmbiLuz\n"
-                    f"Exec={' '.join(quote(a) for a in command())} --segundo-plano\n"
-                    f"Icon={APP_ID}\nX-KDE-autostart-after=panel\n", encoding="utf-8")
+    path.write_text(entry(command(), "--segundo-plano") + "X-KDE-autostart-after=panel\n", encoding="utf-8")
+
+
+def entry(argv, options="") -> str:
+    line = " ".join([*(quote(a) for a in argv), *options.split()])
+    return ("[Desktop Entry]\nType=Application\nName=AmbiLuz\n"
+            "Comment=Lâmpadas na cor do vídeo e no ritmo do Spotify\n"
+            f"Exec={line}\nIcon={APP_ID}\nTerminal=false\nStartupWMClass={APP_ID}\n")
+
+
+def menu_entry(launcher: str) -> str:
+    return entry([launcher]) + "Categories=Utility;\nKeywords=lâmpada;luz;ambilight;tuya;wiz;\n"
+
+
+if __name__ == "__main__":   # usado pelo install-linux.sh: escreve o atalho do menu
+    sys.stdout.write(menu_entry(sys.argv[1]))

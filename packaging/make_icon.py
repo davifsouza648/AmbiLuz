@@ -1,6 +1,7 @@
 """Gera o AmbiLuz.icns: uma lâmpada com um halo colorido, como a luz atrás de uma TV.
 
-uso: python packaging/make_icon.py SAIDA.icns
+uso: python packaging/make_icon.py SAIDA.icns   (macOS)
+     python packaging/make_icon.py SAIDA.png    (Linux: 256 px, sem a margem do macOS)
 """
 import subprocess
 import sys
@@ -72,6 +73,9 @@ def icon() -> Image.Image:
 
 def main(dest: str):
     img = icon()
+    if dest.endswith(".png"):
+        img.crop((100, 100, S - 100, S - 100)).resize((256, 256), Image.LANCZOS).save(dest, optimize=True)
+        return
     with tempfile.TemporaryDirectory() as tmp:
         iconset = Path(tmp) / "AmbiLuz.iconset"
         iconset.mkdir()
