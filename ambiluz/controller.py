@@ -57,6 +57,7 @@ class Controller:
         self.failed = None
         self.online = None      # ids que responderam na última busca (None = ainda não buscou)
         self.searching = False
+        self.next_search = None  # login feito durante uma busca: roda depois dela
         self.live = {}          # id -> último estado conhecido {on, mode, h (LED), s, v, kelvin, error}
         self.last_read = 0.0
         self.closed = False
@@ -534,6 +535,8 @@ class Controller:
 
     def _run_search(self, search, silent, hint=""):
         if self.searching:
+            if not silent:
+                self.next_search = (search, silent, hint)
             return
         self.searching = True
 
@@ -547,6 +550,10 @@ class Controller:
 
     def _search_done(self, report, silent):
         self.searching = False
+        if self.next_search:
+            queued, self.next_search = self.next_search, None
+            self._run_search(*queued)
+            return
         self.cfg = config.load()
         if "error" not in report:
             self.online = report["online"]

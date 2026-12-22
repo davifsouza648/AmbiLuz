@@ -175,6 +175,15 @@ def test_busca_avisa_o_resultado(ctl):
     assert card(ctl, "b")["status"] == "Sem resposta"
 
 
+def test_login_durante_a_busca_nao_se_perde(ctl, monkeypatch):
+    linked = []
+    monkeypatch.setattr(controller.cloud_qr, "link_account",
+                        lambda s: linked.append(s) or discovery.discover(use_cloud=False))
+    ctl.search(silent=True)
+    ctl.link_session("sessão")
+    assert linked == [] and ctl.view.until(lambda: ctl.view.alerts) and linked == ["sessão"]
+
+
 def test_ajustes_sao_salvos(ctl):
     ctl.set_speed("cinema")
     ctl.set_brightness_mode("fixed")
