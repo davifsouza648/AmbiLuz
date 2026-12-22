@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 
 from . import cloud_key, cloud_qr, config, discovery
+from .capture import capture_state, prepare_capture
 from .engine import led_hue, screen_hue
 from .labels import SPOTIFY_CARD, SPOTIFY_STATUS, colour_name, kelvin_rgb, plural, short, white_name
 from .manual import ManualControl
@@ -23,6 +24,8 @@ from .runner import AmbiRunner, identify_offline
 READ_EVERY = 15       # s mínimos entre leituras do estado das lâmpadas ao abrir a janela
 RESTART_DELAY = 2.5   # s para as lâmpadas soltarem a conexão antes de religar o vídeo
 UNKNOWN_RGB = (1.0, 0.85, 0.6)
+CAPTURE_PROBLEM = {"denied": "Sem permissão para ver a tela", "stopped": "O compartilhamento da tela foi encerrado",
+                   "error": "Não consegui capturar a tela, tentando de novo…"}
 
 
 class View:
@@ -242,6 +245,8 @@ class Controller:
         if r:
             if r.errors:
                 return Status("warning", "Uma lâmpada não responde, tentando de novo…")
+            if capture_state() != "ok":
+                return Status("warning", CAPTURE_PROBLEM[capture_state()])
             return Status("waiting", f"Esperando um vídeo · {self._count(r)}")
         if m.active:
             return Status("idle", SPOTIFY_STATUS.get(m.state, "Esperando o Spotify"))
@@ -335,6 +340,7 @@ class Controller:
         if self.mode(lid) == "music":
             self._music_off(lid)
         self.cfg = config.update_light(lid, enabled=True)
+        prepare_capture(retry=True)   # pede a permissão agora, e não no meio do primeiro vídeo
         if not self.runner:
             self._start_video()
             return
@@ -345,6 +351,14 @@ class Controller:
             self.manual.release(lid)     # a sincronização abre a conexão dela
             r.add_light(lid, info)
         self._thread(add)
+
+    @property
+    def capture_blocked(self) -> bool:
+        """Falta a permissão para ver a tela: a interface oferece "Tentar de novo"."""
+        return self.runner is not None and capture_state() in ("denied", "stopped")
+
+    def retry_capture(self):
+        prepare_capture(retry=True)
 
     def _unfollow(self, lid, apply):
         self.cfg = config.update_light(lid, enabled=False)

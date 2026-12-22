@@ -2,6 +2,7 @@
 import queue
 import threading
 import time
+import types
 
 import pytest
 
@@ -54,6 +55,9 @@ def ctl(monkeypatch):
     for mod in (manual, runner, music, bulb):
         monkeypatch.setattr(mod, "make_light", lambda lid, info: FakeBulb(lid, info, log))
     monkeypatch.setattr(runner, "find_target", lambda sources: None)
+    capture = types.SimpleNamespace(state="ok", asked=0)
+    monkeypatch.setattr(controller, "capture_state", lambda: capture.state)
+    monkeypatch.setattr(controller, "prepare_capture", lambda retry=False: setattr(capture, "asked", capture.asked + 1))
     monkeypatch.setattr(spotify._app, "now_playing", lambda: ("paused", None))
     monkeypatch.setattr(discovery, "scan_wiz", lambda *a, **k: {})
     monkeypatch.setattr(discovery, "scan_tuya", lambda *a, **k: {"a": {"ip": "1.1.1.1", "version": "3.3"}})
@@ -61,7 +65,7 @@ def ctl(monkeypatch):
                                for i, n, r in (("a", "Abajur", "Sala"), ("b", "Teto", ""))])
     discovery.discover()
     c = controller.Controller(FakeView())
-    c.log = log
+    c.log, c.capture = log, capture
     yield c
     c.shutdown()
 
@@ -137,6 +141,22 @@ def test_video_na_tela_manda_cor(ctl, monkeypatch):
     assert ctl.view.until(lambda: any(x[1] == "set_hsv" for x in ctl.log))
     assert ctl.status().kind == "video" and "Stremio" in ctl.status().text
     assert card(ctl, "a")["status"] == "▶ Stremio" and card(ctl, "a")["rgb"][0] == 1.0
+
+
+def test_permissao_da_tela_negada(ctl):
+    ctl._start_video()
+    ctl.view.until(lambda: ctl.runner.running)
+    ctl.capture.state = "denied"
+    assert ctl.status().kind == "warning" and "permissão" in ctl.status().text and ctl.capture_blocked
+    ctl.retry_capture()
+    assert ctl.capture.asked == 1
+
+
+def test_pede_a_permissao_ao_ligar_o_video(ctl):
+    ctl.set_follow(False)
+    assert ctl.capture.asked == 0
+    ctl.set_follow(True)
+    assert ctl.capture.asked == 1
 
 
 def test_renomear_comodo_e_posicao(ctl):
