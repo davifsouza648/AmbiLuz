@@ -40,7 +40,7 @@ POSITIONS = {
 
 DEFAULTS = {
     # id -> {type: tuya|wiz, name, room, ip, key, version, enabled (segue o vídeo),
-    #        music (reage à música), position, manual (luz fixa), video_cap (brilho no vídeo),
+    #        music (reage à música), preset (chave em presets.PRESETS, ou None), position, manual (luz fixa), video_cap (brilho no vídeo),
     #        name_user/room_user (editados à mão)}
     "lights": {},
     "profile": "rapida",

@@ -145,6 +145,19 @@ class MusicLight:
             self.y += (y - self.y) * k
         return math.degrees(math.atan2(self.y, self.x)) % 360, min(1.0, math.hypot(self.x, self.y))
 
+    def identify(self) -> bool:
+        """Pisca e volta ao que estava fazendo. False sem conexão."""
+        sender = self.sender
+        if sender is None:
+            return False
+
+        def work():
+            blink(self.bulb, sender)
+            sender.colour_mode = True
+            self.white = "?"
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
     def close(self):
         """Para de pulsar e deixa a lâmpada na luz escolhida."""
         self.closed = True
@@ -246,15 +259,7 @@ class MusicRunner:
     def identify(self, light_id) -> bool:
         """Pisca a lâmpada e volta para a música."""
         ml = self.lights.get(light_id)
-        if ml is None or ml.sender is None:
-            return False
-
-        def work():
-            blink(ml.bulb, ml.sender)
-            ml.sender.colour_mode = True
-            ml.white = "?"
-        threading.Thread(target=work, daemon=True).start()
-        return True
+        return ml is not None and ml.identify()
 
     def light(self, light_id):
         """(cor (h LED, s, v) enviada agora ou None, erro ou None) desta lâmpada."""

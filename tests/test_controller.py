@@ -108,6 +108,55 @@ def test_video_e_spotify_sao_exclusivos(ctl):
     assert ctl.mode() == "video" and ctl.view.until(lambda: not ctl.music.active)
 
 
+def test_preset_de_ponta_a_ponta(ctl):
+    ctl._start_video()
+    ctl.view.until(lambda: ctl.runner.running)
+    ctl.pick_preset("oceano")   # sai do vídeo e começa a se mexer
+    assert ctl.mode() == "preset" and ctl.runner is None and not config.load()["lights"]["a"]["enabled"]
+    sent = lambda: [x[2:] for x in ctl.log if x[:2] == ("a", "set_hsv")]
+    assert ctl.view.until(lambda: len(sent()) > 2)
+    assert all(150 < h < 250 for h, _, _ in sent())
+    assert card(ctl, "a")["status"] == "✦ Oceano" and ctl.status().kind == "preset"
+    assert ctl.controls()["tab"] == "preset"
+    ctl.pick_level(0.3)         # o brilho é o teto do preset, que continua
+    n = len(sent())
+    assert ctl.mode() == "preset" and ctl.view.until(lambda: len(sent()) > n + 2) and sent()[-1][2] <= 0.3
+    bulb_light = ctl.presets.lights["a"]
+    ctl.pick_preset("lareira")  # troca sem reconectar
+    assert ctl.view.until(lambda: sent()[-1][0] < 40) and ctl.presets.lights["a"] is bulb_light
+    ctl.pick_white(4000)        # escolher uma luz encerra o preset
+    assert ctl.mode() == "fixed" and ctl.view.until(lambda: not ctl.presets.active)
+    assert ctl.view.until(lambda: ctl.log[-1][1] != "set_hsv" and ("a", "set_white", 0.3, 4000) in ctl.log)
+    n = len(sent())
+    time.sleep(0.2)
+    assert len(sent()) == n     # nada mais mexe na lâmpada
+
+
+def test_preset_desliga_com_outro_clique_ou_modo(ctl):
+    ctl.pick_preset("vela")
+    ctl.pick_preset("vela")
+    assert ctl.mode() == "fixed" and ctl.view.until(lambda: not ctl.presets.active)
+    ctl.pick_preset("vela")
+    ctl.set_music(True)
+    assert ctl.mode() == "music" and ctl.view.until(lambda: ctl.music.active and not ctl.presets.active)
+    ctl.pick_preset("neon")
+    assert ctl.mode() == "preset" and ctl.view.until(lambda: ctl.presets.active and not ctl.music.active)
+    ctl.set_follow(True)
+    assert ctl.mode() == "video" and ctl.view.until(lambda: not ctl.presets.active)
+    assert config.load()["lights"]["a"]["preset"] is None
+
+
+def test_preset_volta_ao_abrir_e_nome_desconhecido_e_ignorado(ctl):
+    config.update_light("a", enabled=False, preset="arco_iris")
+    ctl.cfg = config.load()
+    ctl.start()
+    assert ctl.view.until(lambda: ctl.presets.light("a")[0])
+    ctl.toggle_power("a")
+    assert ctl.mode("a") == "fixed" and ctl.view.until(lambda: ("a", "set_power", False) in ctl.log)
+    ctl.cfg = config.update_light("a", preset="de_outra_versao")
+    assert ctl.mode("a") == "fixed" and card(ctl, "a")
+
+
 def test_apagar_tira_do_video(ctl):
     ctl._start_video()
     ctl.view.until(lambda: ctl.runner.running)

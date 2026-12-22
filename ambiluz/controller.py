@@ -1,5 +1,5 @@
 """Estado e regras do AmbiLuz, sem interface: o que cada lâmpada está fazendo, a troca entre
-vídeo, Spotify e luz fixa, a busca na rede e os ajustes.
+vídeo, Spotify, preset e luz fixa, a busca na rede e os ajustes.
 
 Os métodos públicos são chamados na thread da interface e não bloqueiam (menos shutdown).
 O que demora roda em outras threads e volta por view.post(). A interface chama tick() de
@@ -19,6 +19,7 @@ from .engine import led_hue, screen_hue
 from .labels import SPOTIFY_CARD, SPOTIFY_STATUS, colour_name, kelvin_rgb, plural, short, white_name
 from .manual import ManualControl
 from .music import MusicRunner
+from .presets import PRESETS, PresetRunner
 from .runner import AmbiRunner, identify_offline
 
 READ_EVERY = 15       # s mínimos entre leituras do estado das lâmpadas ao abrir a janela
@@ -44,9 +45,9 @@ class View:
 
 @dataclass(frozen=True)
 class Status:
-    kind: str     # idle | waiting | connecting | video | dark | music | warning
+    kind: str     # idle | waiting | connecting | video | dark | music | preset | warning
     text: str
-    rgb: tuple | None = None   # a cor que o vídeo está mandando
+    rgb: tuple | None = None   # a cor que o vídeo ou o preset está mandando
 
 
 class Controller:
@@ -69,16 +70,16 @@ class Controller:
             on_state=lambda lid, st, act: self._post(lambda: self._manual_state(lid, st, act)),
             on_learned=lambda lid, ip, v: self._post(lambda: self._learned(lid, ip, v)))
         self.music = MusicRunner(on_error=lambda problem: self._post(lambda: self._music_problem(problem)))
+        self.presets = PresetRunner()
         self.select(self.cfg.get("selected"))
 
     def start(self):
-        """Procura as lâmpadas e volta a fazer o que cada uma fazia: seguir o vídeo ou o Spotify."""
+        """Procura as lâmpadas e volta a fazer o que cada uma fazia: vídeo, Spotify ou preset."""
         need_cloud = not config.load_cloud_devices() or any(
             l.get("type") == "tuya" and "room" not in l for l in self.cfg["lights"].values())
         self.search(silent=True, use_cloud=need_cloud)
         self._once(1, self._start_video)
-        self._once(1, lambda: [self._music_add(lid) for lid, l in self.controllable().items()
-                               if l.get("music") and not l.get("enabled")])
+        self._once(1, lambda: [self._drive(lid) for lid in self.controllable() if self.mode(lid) in ("music", "preset")])
 
     def shutdown(self):
         """Devolve as lâmpadas à luz normal e fecha tudo. Bloqueia por alguns segundos."""
@@ -88,6 +89,7 @@ class Controller:
             r.stop()
             self._save_learned(r)
         self.music.stop()
+        self.presets.stop()
         self.manual.release()
 
     # ---------- utilidades ----------
@@ -117,9 +119,10 @@ class Controller:
         return self.cfg["lights"].get(lid or self.selected)
 
     def mode(self, lid=None) -> str:
-        """O que a lâmpada está fazendo: "video", "music" ou "fixed" (luz fixa)."""
+        """O que a lâmpada está fazendo: "video", "music", "preset" ou "fixed" (luz fixa)."""
         l = self.light(lid)
-        return "video" if l.get("enabled") else "music" if l.get("music") else "fixed"
+        return ("video" if l.get("enabled") else "music" if l.get("music")
+                else "preset" if l.get("preset") in PRESETS else "fixed")
 
     def tick(self):
         """Chamado pela interface algumas vezes por segundo."""
@@ -151,6 +154,8 @@ class Controller:
             same, level = False, float(l.get("video_cap", 1.0))
         elif mode == "music":  # a luz com o Spotify parado; tocando, o brilho é o das batidas
             same, level = True, m["v"]
+        elif mode == "preset":  # o brilho é o máximo do preset
+            same, level = False, m["v"]
         else:
             same = not live.get("mode") or live.get("mode") == m["mode"]
             if same and m["mode"] == "colour" and live.get("h") is not None:
@@ -162,7 +167,8 @@ class Controller:
                 "mode": mode, "level": level, "position": l.get("position", "full"),
                 "colour": (m["h"], m["s"]) if same and m["mode"] == "colour" else None,
                 "white": m["kelvin"] if same and m["mode"] == "white" else None,
-                "tab": live["mode"] if live.get("mode") in ("colour", "white") else m["mode"]}
+                "preset": l["preset"] if mode == "preset" else None,
+                "tab": "preset" if mode == "preset" else live["mode"] if live.get("mode") in ("colour", "white") else m["mode"]}
 
     def cards(self) -> list[dict]:
         return [self._card(lid, l) for lid, l in self.controllable().items()]
@@ -187,6 +193,12 @@ class Controller:
                 status = f"♪ {mr.track.name}" if mr.track else "♪ Spotify tocando"
             else:
                 status = SPOTIFY_CARD.get(mr.state, "♪ Spotify")
+        elif self.mode(lid) == "preset":
+            on, (sent, err) = True, self.presets.light(lid)
+            h, s, _ = sent or (*PRESETS[l["preset"]].stops[0][:2], 1.0)
+            rgb = colorsys.hsv_to_rgb((screen_hue(h) if sent else h) / 360, s, 1.0)
+            status = (f"✦ {PRESETS[l['preset']].name}" if not err else "Conectando…" if err == "conectando"
+                      else "Sem resposta")
         elif follows and r:
             c = r.light_colour(lid)
             if c:
@@ -216,7 +228,7 @@ class Controller:
                     status = f"{desc} · {max(1, round(live['v'] * 100))}%"
                 else:
                     status = desc
-        if live.get("error") and not music and not (follows and r and r.running):
+        if live.get("error") and self.mode(lid) not in ("music", "preset") and not (follows and r and r.running):
             status = "Sem resposta"
         return {"id": lid, "name": l.get("name") or lid, "room": l.get("room", ""), "status": status,
                 "on": bool(on), "rgb": tuple(round(x, 3) for x in rgb), "selected": lid == self.selected}
@@ -249,9 +261,14 @@ class Controller:
             if capture_state() != "ok":
                 return Status("warning", CAPTURE_PROBLEM[capture_state()])
             return Status("waiting", f"Esperando um vídeo · {self._count(r)}")
+        moving = [lid for lid in self.controllable() if self.mode(lid) == "preset"]
+        if moving:
+            names = dict.fromkeys(PRESETS[self.light(lid)["preset"]].name for lid in moving)
+            lid = self.selected if self.selected in moving else moving[0]
+            return Status("preset", "✦ " + ", ".join(names), self._card(lid, self.light(lid))["rgb"])
         if m.active:
             return Status("idle", SPOTIFY_STATUS.get(m.state, "Esperando o Spotify"))
-        return Status("idle", "Nenhuma lâmpada no vídeo ou no Spotify")
+        return Status("idle", "Nenhuma lâmpada no vídeo, no Spotify ou num preset")
 
     @staticmethod
     def _count(r):
@@ -259,8 +276,8 @@ class Controller:
         return plural(len(on), "lâmpada", "lâmpadas") + (f", {len(off)} sem resposta" if off else "")
 
     def _readable(self):
-        """Lâmpadas cujo estado dá para ler (a música está com a conexão das dela)."""
-        return {k: v for k, v in self.controllable().items() if self.mode(k) != "music"}
+        """Lâmpadas cujo estado dá para ler (a música e os presets estão com a conexão das deles)."""
+        return {k: v for k, v in self.controllable().items() if self.mode(k) not in ("music", "preset")}
 
     def opened(self):
         """A janela abriu: lê de novo o estado das lâmpadas."""
@@ -277,12 +294,12 @@ class Controller:
         self._manual_state(lid, None, action)
 
     def _detach(self, lid):
-        """Tira a lâmpada do vídeo e da música, sem mudar a luz dela."""
+        """Tira a lâmpada do vídeo, da música e do preset, sem mudar a luz dela."""
         mode = self.mode(lid)
         if mode == "video":
             self._unfollow(lid, apply=False)
-        elif mode == "music":
-            self._music_off(lid)
+        elif mode in ("music", "preset"):
+            self._undrive(lid)
 
     def _apply_fixed(self, lid):
         m = self.light(lid)["manual"]
@@ -296,7 +313,7 @@ class Controller:
         lid = self.selected
         self.cfg = config.update_light(lid, manual={**self.light(lid)["manual"], **values})
         if self.mode(lid) == "music":
-            self.music.set_base(lid, self._music_base(lid))
+            self.music.set_base(lid, self._base(lid))
         else:
             self._apply_fixed(lid)
 
@@ -312,13 +329,17 @@ class Controller:
             self.cfg = config.update_light(self.selected, video_cap=v)
             if self.runner:
                 self.runner.set_light_value(self.selected, "video_cap", v)
+        elif self.mode() == "preset":  # o brilho máximo do preset, que continua
+            lid = self.selected
+            self.cfg = config.update_light(lid, manual={**self.light(lid)["manual"], "v": v})
+            self.presets.set_base(lid, self._base(lid))
         else:  # luz fixa; na música, o brilho das batidas
             self._set_fixed(v=v)
 
     def toggle_power(self, lid):
         self.select(lid)
         on = not self._is_on(lid)
-        if not on:  # apagar uma lâmpada do vídeo ou da música: ela sai de lá
+        if not on:  # apagar uma lâmpada do vídeo, da música ou de um preset: ela sai de lá
             self._detach(lid)
         self._send(lid, ("power", on))
 
@@ -338,8 +359,8 @@ class Controller:
         if not on:
             self._unfollow(lid, apply=True)
             return
-        if self.mode(lid) == "music":
-            self._music_off(lid)
+        if self.mode(lid) != "video":
+            self._detach(lid)
         self.cfg = config.update_light(lid, enabled=True)
         prepare_capture(retry=True)   # pede a permissão agora, e não no meio do primeiro vídeo
         if not self.runner:
@@ -414,47 +435,71 @@ class Controller:
             self._stop_runner()
             self._once(RESTART_DELAY, self._start_video)
 
-    # ---------- seguir o Spotify ----------
-    def _music_base(self, lid):
+    # ---------- Spotify e presets: têm a própria conexão com a lâmpada ----------
+    def _base(self, lid):
+        """A luz escolhida: a da lâmpada quando a música ou o preset termina."""
         m = self.light(lid)["manual"]
         return {"mode": m["mode"], "h": led_hue(m["h"]), "s": m["s"], "kelvin": m["kelvin"], "v": m["v"]}
 
     def set_music(self, on):
         lid = self.selected
         if not on:
-            self._music_off(lid)
+            if self.mode(lid) == "music":
+                self._undrive(lid)
             return
-        if self.mode(lid) == "video":
-            self._unfollow(lid, apply=False)
+        if self.mode(lid) != "music":
+            self._detach(lid)
         self.cfg = config.update_light(lid, music=True)
-        self._music_add(lid)
+        self._drive(lid)
 
-    def _music_add(self, lid):
-        info, base, r = self.light(lid), self._music_base(lid), self.runner
+    def pick_preset(self, key):
+        """Liga um preset na lâmpada escolhida; o que já está ligado, desliga."""
+        lid, current = self.selected, self.mode()
+        if current == "preset" and self.light(lid)["preset"] == key:
+            self._undrive(lid)
+            return
+        if current != "preset":
+            self._detach(lid)
+        self.cfg = config.update_light(lid, preset=key)
+        if current == "preset":
+            self.presets.set_preset(lid, key)   # troca sem reconectar
+        self._drive(lid)
+
+    def _drive(self, lid):
+        """Entrega a lâmpada para a música ou para o preset."""
+        mode, info, base, r = self.mode(lid), self.light(lid), self._base(lid), self.runner
         live = self.live.setdefault(lid, {})
         live["on"] = True
         live.pop("error", None)
 
         def work():
-            self.manual.wait_hold()  # o vídeo terminar de largar a lâmpada
+            self.manual.wait_hold()  # quem estava com a lâmpada terminar de largar
+            if self.mode(lid) != mode:
+                return               # já mudaram de ideia
             if r:
                 b = r.remove_light(lid)
                 if b is not None:
                     b.close()
             self.manual.release(lid)
-            self.music.add(lid, info, base)
+            if mode == "music":
+                self.music.add(lid, info, base)
+            else:
+                self.presets.add(lid, info, base, self.light(lid).get("preset") or info["preset"])
+            if self.mode(lid) != mode:   # mudaram enquanto conectava
+                (self.music if mode == "music" else self.presets).remove(lid)
         self._thread(work)
 
-    def _music_off(self, lid):
-        """Para de pulsar; a lâmpada fica com a luz escolhida."""
-        self.cfg = config.update_light(lid, music=False)
-        b = self._music_base(lid)
+    def _undrive(self, lid):
+        """Para a música ou o preset; a lâmpada fica com a luz escolhida."""
+        driver = self.music if self.mode(lid) == "music" else self.presets
+        self.cfg = config.update_light(lid, music=False, preset=None)
+        b = self._base(lid)
         done = threading.Event()
-        self.manual.hold_until(done)  # comandos manuais esperam a música largar a lâmpada
+        self.manual.hold_until(done)  # comandos manuais esperam a lâmpada ficar livre
 
         def work():
             try:
-                self.music.remove(lid)
+                driver.remove(lid)
             finally:
                 done.set()
         self._thread(work)
@@ -474,7 +519,8 @@ class Controller:
     def identify(self):
         """Pisca a lâmpada escolhida."""
         lid = self.selected
-        if self.runner and self.runner.identify(lid) or self.music.identify(lid):
+        if self.runner and self.runner.identify(lid) or self.music.identify(lid) \
+                or self.presets.identify(lid):
             return
         info = self.light(lid)
 
