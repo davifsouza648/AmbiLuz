@@ -18,13 +18,20 @@ from gi.repository import Gio, GLib
 from ..common import Window
 from . import bus, capture
 
-# nomes que o KWin dá às janelas (resourceClass em minúsculas) -> nome para mostrar
-PLAYERS = {"vlc": "VLC", "mpv": "mpv", "org.kde.haruna": "Haruna"}
-BROWSERS = {"firefox": "Firefox", "brave-browser": "Brave"}
+# Nomes que o KWin dá às janelas (resourceClass em minúsculas) -> nome para mostrar.
+# Vistos na tela: firefox, brave-browser, com.stremio.stremio (Flatpak) e spotify (Flatpak).
+# Os outros vêm do .desktop oficial de cada app (StartupWMClass ou o próprio id). Para conferir
+# um: python -m ambiluz.platform.linux.windows, com o app aberto.
+PLAYERS = {"vlc": "VLC", "org.videolan.vlc": "VLC", "mpv": "mpv", "io.mpv.mpv": "mpv",
+           "haruna": "Haruna", "org.kde.haruna": "Haruna"}
+BROWSERS = {"firefox": "Firefox", "org.mozilla.firefox": "Firefox", "brave-browser": "Brave",
+            "com.brave.browser": "Brave", "google-chrome": "Google Chrome", "com.google.chrome": "Google Chrome",
+            "chromium": "Chromium", "chromium-browser": "Chromium", "org.chromium.chromium": "Chromium"}
 STREMIO = {"com.stremio.stremio"}
-SPOTIFY = {"spotify"}
+SPOTIFY = {"spotify", "com.spotify.client"}
 # nunca são "vídeo em tela cheia"
-IGNORE = {"plasmashell", "org.kde.konsole", "org.kde.dolphin", bus.APP_ID}
+IGNORE = {"plasmashell", "org.kde.konsole", "org.kde.dolphin", "org.kde.spectacle", "code",
+          bus.APP_ID}
 PLAYERS_HINT = "VLC, mpv, Haruna…"
 
 SCRIPT = "ambiluz-windows"
