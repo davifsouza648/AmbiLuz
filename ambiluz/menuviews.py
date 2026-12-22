@@ -626,3 +626,78 @@ class MenuDelegate(objc.lookUpClass("NSObject")):
 
     def menuWillOpen_(self, menu):
         self.on_open()
+
+
+class QrPanel(objc.lookUpClass("NSObject")):
+    """Janela com o QR code do login Tuya. Não trava o menu; fechar ou cancelar chama on_cancel."""
+
+    @classmethod
+    @objc.python_method
+    def make(cls, on_cancel):
+        from AppKit import (NSBackingStoreBuffered, NSButton, NSFloatingWindowLevel, NSPanel, NSTextAlignmentCenter,
+                            NSTextField, NSWindowStyleMaskClosable, NSWindowStyleMaskTitled)
+        p = cls.alloc().init()
+        p.on_cancel = on_cancel
+        p.expires = 0.0
+        w, h, side = 340, 440, 300
+        panel = NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            NSMakeRect(0, 0, w, h), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable, NSBackingStoreBuffered, False)
+        panel.setTitle_("Conta Tuya")
+        panel.setReleasedWhenClosed_(False)
+        panel.setHidesOnDeactivate_(False)
+        panel.setLevel_(NSFloatingWindowLevel)
+        panel.setDelegate_(p)
+        view = panel.contentView()
+        help_text = NSTextField.wrappingLabelWithString_(
+            "No Smart Life, toque no ícone de leitura (canto superior direito), escaneie o código e confirme o login.")
+        help_text.setAlignment_(NSTextAlignmentCenter)
+        help_text.setFrame_(NSMakeRect(20, h - 62, w - 40, 50))
+        p.image = NSImageView.alloc().initWithFrame_(NSMakeRect((w - side) / 2, 72, side, side))
+        p.status = NSTextField.labelWithString_("Gerando o QR code…")
+        p.status.setAlignment_(NSTextAlignmentCenter)
+        p.status.setFrame_(NSMakeRect(20, 46, w - 40, 20))
+        button = NSButton.buttonWithTitle_target_action_("Cancelar", p, "cancel:")
+        button.setKeyEquivalent_("\x1b")
+        button.setFrame_(NSMakeRect((w - 110) / 2, 8, 110, 32))
+        for v in (help_text, p.image, p.status, button):
+            view.addSubview_(v)
+        p.panel = panel
+        panel.center()
+        p.show()
+        return p
+
+    @objc.python_method
+    def show(self):
+        from AppKit import NSApplication
+        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        self.panel.makeKeyAndOrderFront_(None)
+
+    @objc.python_method
+    def set_qr(self, png, seconds):
+        import time
+        from Foundation import NSData
+        self.image.setImage_(NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(png, len(png))))
+        self.expires = time.monotonic() + seconds
+        self.tick()
+
+    @objc.python_method
+    def tick(self):
+        """Atualiza a contagem de validade (chamado de tempos em tempos pelo app)."""
+        import time
+        if self.expires:
+            left = max(0, int(self.expires - time.monotonic()))
+            self.status.setStringValue_(f"Novo código em {left // 60}:{left % 60:02d}" if left else "Trocando o código…")
+
+    @objc.python_method
+    def close(self):
+        """Fecha sem cancelar (o login terminou)."""
+        self.on_cancel = None
+        self.panel.close()
+
+    def cancel_(self, sender):
+        self.panel.close()
+
+    def windowWillClose_(self, notification):
+        on_cancel, self.on_cancel = self.on_cancel, None
+        if on_cancel:
+            on_cancel()

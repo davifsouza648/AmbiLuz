@@ -15,11 +15,11 @@ from pathlib import Path
 
 import rumps
 
-from ambiluz import cloud_key, config, discovery
+from ambiluz import cloud_key, cloud_qr, config, discovery
 from ambiluz.capture import SOURCE_NAMES
 from ambiluz.engine import led_hue, screen_hue
 from ambiluz.manual import ManualControl
-from ambiluz.menuviews import (BrightnessSlider, ColorWheel, ColourTabs, LightCards, MenuDelegate, Swatch,
+from ambiluz.menuviews import (BrightnessSlider, ColorWheel, ColourTabs, LightCards, MenuDelegate, QrPanel, Swatch,
                                SwitchRow, WhiteList, section_header)
 from ambiluz.music import MusicRunner
 from ambiluz.runner import AmbiRunner, identify_offline
@@ -57,10 +57,13 @@ PRIVACY = {"audio": "x-apple.systempreferences:com.apple.preference.security?Pri
 TUYA_HELP = ("Lâmpadas Tuya (Elgin Smart, Smart Life…) só aceitam comandos com uma chave que fica "
              "na nuvem da Tuya. Para o AmbiLuz buscar as chaves:\n\n"
              "1. Coloque as lâmpadas no app Smart Life.\n"
-             "2. No site da Tuya: Cloud → Development → Create Cloud Project "
-             "(Smart Home, data center Western America).\n"
-             "3. No projeto: Devices → Link App Account, e escaneie o QR code pelo Smart Life.\n"
-             "4. Copie o Access ID da aba Overview e cole abaixo.")
+             "2. No Smart Life, abra Eu → engrenagem → Conta e Segurança e copie o Código do Usuário.\n"
+             "3. Digite o código abaixo e escaneie com o Smart Life o QR code que vai aparecer.")
+TUYA_KEYS_HELP = ("Use só se o login por QR code não funcionar. Precisa de uma conta de desenvolvedor:\n\n"
+                  "1. No site da Tuya: Cloud → Development → Create Cloud Project "
+                  "(Smart Home, data center Western America).\n"
+                  "2. No projeto: Devices → Link App Account, e escaneie o QR code pelo Smart Life.\n"
+                  "3. Copie o Access ID da aba Overview e cole abaixo.")
 
 
 def _bundle():
@@ -127,6 +130,8 @@ class AmbiLuzApp(rumps.App):
         self.ui = queue.Queue()      # trabalho de threads que precisa rodar na thread do menu
         self.online = None           # ids que responderam na última busca (None = ainda não buscou)
         self.searching = False
+        self.qr = None               # janela do QR code, enquanto espera a leitura
+        self.qr_cancel = threading.Event()
         self.live = {}               # id -> último estado conhecido {on, mode, h (LED), s, v, kelvin, error}
         self.last_read = 0.0
         self.manual = ManualControl(
@@ -647,11 +652,11 @@ class AmbiLuzApp(rumps.App):
         self.last_read = time.monotonic()
         self.manual.read_state({k: v for k, v in self._readable().items() if k in (self.online or ())})
         if silent:
-            if not self.cfg["lights"] and not config.load_cloud():
+            if not self.cfg["lights"] and not discovery.has_account():
                 if rumps.alert("Bem-vindo ao AmbiLuz",
                                "Não achei nenhuma lâmpada que eu já saiba controlar.\n\n"
-                               "Lâmpadas Tuya (Elgin Smart, Smart Life…) precisam de uma conta Tuya "
-                               "para o AmbiLuz conseguir as chaves. Configurar agora?",
+                               "Para lâmpadas Tuya (Elgin Smart, Smart Life…), o AmbiLuz precisa entrar na sua "
+                               "conta do Smart Life com um QR code. Configurar agora?",
                                ok="Configurar", cancel="Depois"):
                     self.tuya_account(None)
             return
@@ -669,18 +674,65 @@ class AmbiLuzApp(rumps.App):
             msg.append("Novas: " + ", ".join(report["new"]))
         if report.get("no_key"):
             msg.append(f"{plural(len(report['no_key']), 'aparelho Tuya', 'aparelhos Tuya')} sem chave. "
-                       "Se for lâmpada, adicione no Smart Life vinculado à sua conta Tuya.")
+                       "Se for lâmpada, adicione no Smart Life com a mesma conta e procure de novo.")
         if report.get("cloud_error"):
             msg.append("Não consegui falar com a nuvem Tuya (usei as chaves já salvas). "
-                       "Se você trocou o Access Secret, use Conta Tuya…")
+                       "Se isso continuar, entre de novo em Ajustes → Conta Tuya…\n\n"
+                       f"Detalhe: {report['cloud_error']}")
         rumps.alert("Lâmpadas", "\n\n".join(msg) or "Nenhuma lâmpada encontrada.")
         if self.runner:  # pega IPs novos
             self._restart()
 
     def tuya_account(self, _):
+        """Login por QR code: pede o Código do Usuário e mostra o QR até o Smart Life ler."""
+        if self.qr:
+            self.qr.show()
+            return
+        w = rumps.Window(message=TUYA_HELP, title="Conta Tuya: Código do Usuário",
+                         default_text=(config.load_session() or {}).get("user_code", ""),
+                         ok="Continuar", cancel="Cancelar", dimensions=(360, 24))
+        w.add_button("Usar Access ID e Secret (avançado)…")
+        r = w.run()
+        if r.clicked == 2:
+            self.tuya_access_id()
+            return
+        code = r.text.strip()
+        if r.clicked != 1 or not code:
+            return
+        cancel = self.qr_cancel = threading.Event()
+        panel = self.qr = QrPanel.make(on_cancel=lambda: self._qr_closed(cancel))
+
+        def show(text, seconds):
+            png = cloud_qr.qr_png(text)
+            self._later(lambda: panel.set_qr(png, seconds))
+
+        def work():
+            try:
+                session = cloud_qr.login(code, show, cancel)
+            except cloud_qr.LoginCancelled:
+                return  # a janela já foi fechada
+            except Exception as e:
+                msg = str(e)
+                self._later(lambda: [self._qr_done(panel), rumps.alert("Conta Tuya", msg)])
+                return
+            self._later(lambda: [self._qr_done(panel), self._link(lambda: cloud_qr.link_account(session))])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _qr_closed(self, cancel):
+        cancel.set()
+        self.qr = None
+
+    def _qr_done(self, panel):
+        panel.close()
+        if self.qr is panel:
+            self.qr = None
+
+    def tuya_access_id(self):
+        """O método antigo, com um projeto em platform.tuya.com."""
         creds = config.load_cloud() or {}
         while True:
-            w = rumps.Window(message=TUYA_HELP, title="Conta Tuya: Access ID", default_text=creds.get("apiKey", ""),
+            w = rumps.Window(message=TUYA_KEYS_HELP, title="Conta Tuya: Access ID",
+                             default_text=creds.get("apiKey", ""),
                              ok="Continuar", cancel="Cancelar", dimensions=(360, 24))
             w.add_button("Abrir site da Tuya")
             r = w.run()
@@ -697,12 +749,18 @@ class AmbiLuzApp(rumps.App):
         secret = r.text.strip()
         if r.clicked != 1 or not secret:
             return
+        self._link(lambda: cloud_key.link_account(access_id, secret),
+                   hint="\n\nConfira o data center do projeto, se a conta Smart Life foi vinculada e se as "
+                        "lâmpadas aparecem na aba Devices.")
+
+    def _link(self, link, hint=""):
+        """Roda link() (baixa as chaves e procura as lâmpadas) fora da thread do menu."""
         self.searching = True
         self.search_item.title = "Procurando na rede…"
 
         def work():
             try:
-                report = cloud_key.link_account(access_id, secret)
+                report = link()
                 self._later(lambda: self._search_done(report, silent=False))
             except Exception as e:
                 msg = str(e)
@@ -710,8 +768,7 @@ class AmbiLuzApp(rumps.App):
                 def fail():
                     self.searching = False
                     self.search_item.title = "Procurar lâmpadas na rede"
-                    rumps.alert("Conta Tuya", f"{msg}\n\nConfira o data center do projeto, se a conta "
-                                "Smart Life foi vinculada e se as lâmpadas aparecem na aba Devices.")
+                    rumps.alert("Conta Tuya", msg + hint)
                 self._later(fail)
         threading.Thread(target=work, daemon=True).start()
 
@@ -797,6 +854,8 @@ class AmbiLuzApp(rumps.App):
             except Exception as e:
                 print(f"[AmbiLuz] erro no menu: {e!r}", flush=True)
         self.cards.set_cards(self._cards())
+        if self.qr:
+            self.qr.tick()
         if self.failed:
             err, self.failed = self.failed, None
             self.runner = None
@@ -845,6 +904,7 @@ class AmbiLuzApp(rumps.App):
         self._sync_checks()
 
     def quit_app(self, _):
+        self.qr_cancel.set()
         if self.runner:
             self.runner.stop()
             self._save_learned(self.runner)
