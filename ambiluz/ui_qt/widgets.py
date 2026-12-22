@@ -1,16 +1,19 @@
 """Peças do painel, no desenho do menu do Mac: cartões das lâmpadas, chaves, seletor de abas,
-roda de cores, lista de brancos, brilho e linhas de menu.
+roda de cores, lista de brancos, presets, brilho e linhas de menu.
 
 As cores vêm sempre da paleta do sistema, para acompanhar o tema claro ou escuro do Plasma."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPalette, QPen
+import time
+
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QGridLayout, QHBoxLayout, QSizePolicy, QSlider,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import wheel
 from ..labels import WHITES
+from ..presets import PRESETS
 
 PAD = 16        # margem lateral do conteúdo
 PANE_H = 172    # altura da roda de cores e da lista de brancos
@@ -565,6 +568,85 @@ class WhiteList(QWidget):
     def set_kelvin(self, kelvin):
         for k, row in self.rows.items():
             row.setChecked(k == kelvin)
+
+
+class PresetTile(QAbstractButton):
+    """Um preset: as cores dele num degradê, que anda enquanto o preset está ligado."""
+
+    def __init__(self, key, preset, parent=None):
+        super().__init__(parent)
+        self.key, self.preset = key, preset
+        self.setText(preset.name)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def nextCheckState(self):
+        pass   # quem marca é o estado da lâmpada: clicar no que está ligado desliga
+
+    def paintEvent(self, event):
+        p, r, stops = painter(self), QRectF(self.rect()).adjusted(2, 2, -2, -2), self.preset.stops
+        g = QLinearGradient(r.topLeft(), r.topRight())
+        cycle = self.preset.step * len(stops)
+        start = time.monotonic() / cycle % 1.0 if self.isChecked() else 0.0
+        for i in range(9):
+            pos = (start + i / 8 * 0.7) % 1.0 * len(stops)
+            (h0, s0, v0), (h1, s1, v1) = stops[int(pos) % len(stops)], stops[(int(pos) + 1) % len(stops)]
+            f = pos % 1.0
+            h = (h0 + ((h1 - h0 + 180) % 360 - 180) * f) % 360
+            g.setColorAt(i / 8, QColor.fromHsvF(h / 360, s0 + (s1 - s0) * f, 0.35 + 0.6 * (v0 + (v1 - v0) * f)))
+        if self.isChecked() or self.hasFocus():
+            p.setPen(QPen(text_of(self), 2))
+        else:
+            p.setPen(QPen(faded(text_of(self), 0.5 if self.underMouse() else 0.12), 1))
+        p.setBrush(g)
+        p.drawRoundedRect(r, 9, 9)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 50 if self.underMouse() else 75))   # o nome se lê sobre qualquer cor
+        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 8, 8)
+        font = font_of(self, 0.88, QFont.Weight.DemiBold)
+        write(p, r.adjusted(4, 1, -4, 1), self.text(), font, QColor(0, 0, 0, 150), Qt.AlignmentFlag.AlignHCenter)
+        write(p, r.adjusted(4, 0, -4, 0), self.text(), font, WHITE, Qt.AlignmentFlag.AlignHCenter)
+
+
+class PresetGrid(QWidget):
+    picked = Signal(str)
+    COLS = 3
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.tiles = {key: PresetTile(key, preset) for key, preset in PRESETS.items()}
+        grid = QGridLayout(self)
+        grid.setContentsMargins(PAD - 2, 2, PAD - 2, 0)
+        grid.setSpacing(3)
+        for i, (key, tile) in enumerate(self.tiles.items()):
+            tile.clicked.connect(lambda _=False, k=key: self.picked.emit(k))
+            grid.addWidget(tile, i // self.COLS, i % self.COLS)
+        self.timer = QTimer(self, interval=60, timeout=self._move)
+
+    def set_preset(self, key):
+        for k, tile in self.tiles.items():
+            tile.setChecked(k == key)
+        self._run()
+
+    def _move(self):
+        for tile in self.tiles.values():
+            if tile.isChecked():
+                tile.update()
+
+    def _run(self):
+        """O degradê só anda com a aba à vista e um preset ligado."""
+        on = self.isVisible() and any(t.isChecked() for t in self.tiles.values())
+        if on != self.timer.isActive():
+            self.timer.start() if on else self.timer.stop()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._run()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._run()
 
 
 class Level(QSlider):

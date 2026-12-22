@@ -14,14 +14,14 @@ from .. import config
 from ..capture import SOURCE_NAMES
 from ..labels import BRIGHTNESS, SPEEDS, colour_name
 from ..platform.linux import autostart
-from .widgets import (PAD, ColorWheel, Level, LightCards, Line, MenuRow, PushButton, Separator, Switch, Tabs, WhiteList,
+from .widgets import (PAD, ColorWheel, Level, LightCards, Line, MenuRow, PresetGrid, PushButton, Separator, Switch, Tabs, WhiteList,
                       faded, text_of)
 
 TITLE = "AmbiLuz · Painel"   # o kwin_popup.js reconhece o painel por este título
 WIDTH = 332
 SHADOW = 16                  # borda transparente onde fica a sombra
 RADIUS = 12
-LEVEL_LABEL = {"video": "Brilho no vídeo", "music": "Brilho das batidas", "fixed": "Brilho"}
+LEVEL_LABEL = {"video": "Brilho no vídeo", "music": "Brilho das batidas", "preset": "Brilho do preset", "fixed": "Brilho"}
 
 
 def style_menu(menu: QMenu):
@@ -145,11 +145,12 @@ class Panel(QWidget):
         self.follow, self.music = Switch("video", "Seguir o vídeo"), Switch("music", "Seguir o Spotify")
         self.follow.clicked.connect(lambda on: self._act(ctl.set_follow)(on))
         self.music.clicked.connect(lambda on: self._act(ctl.set_music)(on))
-        self.wheel, self.whites = ColorWheel(), WhiteList()
+        self.wheel, self.whites, self.presets = ColorWheel(), WhiteList(), PresetGrid()
         self.wheel.picked.connect(self._act(ctl.pick_colour))
         self.wheel.hovered.connect(self._hover_colour)
         self.whites.picked.connect(self._act(ctl.pick_white))
-        self.tabs = Tabs({"Cor": self.wheel, "Luz branca": self.whites})
+        self.presets.picked.connect(self._act(ctl.pick_preset))
+        self.tabs = Tabs({"Cor": self.wheel, "Branco": self.whites, "Presets": self.presets})
         self.level = Level()
         self.level.valueChanged.connect(lambda v: ctl.pick_level(v / 100))
         self.more = MenuRow("Mais", self._more_menu())
@@ -281,10 +282,11 @@ class Panel(QWidget):
             self.level.update()
         self.wheel.set_mark(c["colour"])
         self.whites.set_kelvin(c["white"])
+        self.presets.set_preset(c["preset"])
         self.positions[c["position"]].setChecked(True)
         if self.shown_id != c["id"]:   # outra lâmpada: abre na aba do que ela mostra agora
             self.shown_id = c["id"]
-            self.tabs.setCurrentIndex(0 if c["tab"] == "colour" else 1)
+            self.tabs.setCurrentIndex(("colour", "white", "preset").index(c["tab"]))
 
     # ---------- abrir e fechar ----------
     def just_hidden(self) -> bool:

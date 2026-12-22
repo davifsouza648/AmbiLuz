@@ -78,7 +78,7 @@ def test_desenha_tudo_sem_erro(app, capfd):
     w = app.panel
     app.ctl.live["b"] = {"on": False}
     app.tick()
-    for tab in (0, 1):
+    for tab in (0, 1, 2):
         w.tabs.setCurrentIndex(tab)
         assert not w.grab().isNull()
     # o miolo da roda é desenhado: vermelho à direita, na tela de verdade
@@ -117,9 +117,28 @@ def test_chaves_de_video_e_spotify(app, monkeypatch):
     assert app.ctl.mode() == "video" and w.level.accessibleName() == "Brilho no vídeo"
     w.follow.click()
     assert app.ctl.mode() == "fixed" and not w.follow.isChecked()
-    monkeypatch.setattr(app.ctl, "_music_add", lambda lid: None)
+    monkeypatch.setattr(app.ctl, "_drive", lambda lid: None)
     w.music.click()
     assert app.ctl.mode() == "music" and w.music.isChecked()
+
+
+def test_aba_de_presets(app, monkeypatch):
+    monkeypatch.setattr(app.ctl, "_drive", lambda lid: None)
+    w = app.panel
+    w.tabs.setCurrentIndex(2)
+    w.presets.tiles["oceano"].click()
+    assert app.ctl.controls()["preset"] == "oceano" and w.presets.tiles["oceano"].isChecked()
+    assert w.presets.timer.isActive() and w.level.accessibleName() == "Brilho do preset"
+    w.presets.tiles["lava"].click()
+    assert [k for k, t in w.presets.tiles.items() if t.isChecked()] == ["lava"]
+    w.tabs.setCurrentIndex(0)
+    assert not w.presets.timer.isActive()   # fora da vista, não gasta nada
+    click(w.cards.items["b"], QPoint(60, 70))
+    assert not any(t.isChecked() for t in w.presets.tiles.values())
+    click(w.cards.items["a"], QPoint(60, 70))
+    assert w.tabs.currentIndex() == 2       # volta na aba do que a lâmpada está fazendo
+    w.presets.tiles["lava"].click()         # clicar no ligado desliga
+    assert app.ctl.mode() == "fixed" and not w.presets.tiles["lava"].isChecked()
 
 
 def test_botoes_e_menus(app, monkeypatch):

@@ -29,7 +29,7 @@ def tray_icon(kind: str, rgb, text: QColor) -> QIcon:
     pm = QPixmap(64, 64)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
-    fill = {"video": qcolor(rgb) if rgb else text, "music": MUSIC, "warning": WARNING}.get(kind, faded(text, 0.12))
+    fill = {"video": qcolor(rgb) if rgb else text, "preset": qcolor(rgb) if rgb else text, "music": MUSIC, "warning": WARNING}.get(kind, faded(text, 0.12))
     draw_bulb(p, QRectF(4, 2, 56, 60), fill, text)
     badge = {"warning": "!", "music": "♪", "waiting": "z", "connecting": "…"}.get(kind)
     if badge:
