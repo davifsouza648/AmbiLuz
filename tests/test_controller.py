@@ -1,0 +1,175 @@
+"""O controlador com as threads de verdade e lâmpadas simuladas."""
+import queue
+import threading
+import time
+
+import pytest
+
+from ambiluz import bulb, config, controller, discovery, manual, music, runner, spotify
+from ambiluz.engine import led_hue
+
+
+class FakeBulb:
+    def __init__(self, lid, info, log):
+        self.id, self.log, self.lock = lid, log, threading.RLock()
+        self.ip, self.version, self.last_error = info.get("ip"), info.get("version"), None
+
+    def connect(self, attempts=3):
+        if self.id in FakeBulb.offline:
+            raise ConnectionError("desligada")
+
+    def state(self):
+        return {"on": True, "mode": "white", "v": 0.5, "kelvin": 4000}
+
+    def __getattr__(self, name):   # qualquer comando só fica registrado
+        return lambda *a, **k: self.log.append((self.id, name, *a))
+
+
+class FakeView(controller.View):
+    def __init__(self):
+        self.jobs, self.alerts, self.welcomed = queue.Queue(), [], 0
+        self.post = self.jobs.put
+
+    def alert(self, title, text):
+        self.alerts.append(text)
+
+    def welcome(self):
+        self.welcomed += 1
+
+    def until(self, cond, timeout=5):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            while not self.jobs.empty():
+                self.jobs.get()()
+            if cond():
+                return True
+            time.sleep(0.01)
+        return False
+
+
+@pytest.fixture
+def ctl(monkeypatch):
+    log = []
+    FakeBulb.offline = set()
+    for mod in (manual, runner, music, bulb):
+        monkeypatch.setattr(mod, "make_light", lambda lid, info: FakeBulb(lid, info, log))
+    monkeypatch.setattr(runner, "find_target", lambda sources: None)
+    monkeypatch.setattr(spotify._app, "now_playing", lambda: ("paused", None))
+    monkeypatch.setattr(discovery, "scan_wiz", lambda *a, **k: {})
+    monkeypatch.setattr(discovery, "scan_tuya", lambda *a, **k: {"a": {"ip": "1.1.1.1", "version": "3.3"}})
+    config.save_cloud_devices([{"id": i, "key": "k", "name": n, "category": "dj", "room": r}
+                               for i, n, r in (("a", "Abajur", "Sala"), ("b", "Teto", ""))])
+    discovery.discover()
+    c = controller.Controller(FakeView())
+    c.log = log
+    yield c
+    c.shutdown()
+
+
+def card(c, lid):
+    return next(x for x in c.cards() if x["id"] == lid)
+
+
+def test_escolher_cor_e_branco(ctl):
+    config.update_light("a", enabled=False)
+    ctl.cfg = config.load()
+    ctl.pick_colour(38, 1.0)
+    assert ctl.view.until(lambda: ("a", "set_colour", led_hue(38), 1.0, 0.8) in ctl.log)
+    assert card(ctl, "a")["status"] == "Âmbar · 80%"
+    c = ctl.controls()
+    assert (c["colour"], c["white"], c["tab"], c["mode"]) == ((38.0, 1.0), None, "colour", "fixed")
+    ctl.pick_white(4000)
+    assert ctl.view.until(lambda: ("a", "set_white", 0.8, 4000) in ctl.log)
+    assert ctl.controls()["white"] == 4000 and config.load()["lights"]["a"]["manual"]["mode"] == "white"
+
+
+def test_seguir_o_video_ate_a_luz_fixa(ctl):
+    assert ctl.mode("a") == "video"   # respondeu na busca: já vem ligada no vídeo
+    ctl._start_video()
+    assert ctl.view.until(lambda: ctl.runner.running)
+    assert card(ctl, "a")["status"] == "Esperando vídeo" and ctl.status().kind == "waiting"
+    ctl.pick_level(0.4)   # no vídeo, é o limite de brilho desta lâmpada
+    assert config.load()["lights"]["a"]["video_cap"] == 0.4 and ctl.mode() == "video"
+    ctl.pick_colour(120, 1.0)   # escolher uma cor tira do vídeo; era a última: o runner para
+    assert ctl.runner is None and ctl.mode() == "fixed"
+    assert ctl.view.until(lambda: any(x[1] == "set_colour" for x in ctl.log))
+
+
+def test_video_e_spotify_sao_exclusivos(ctl):
+    ctl.set_music(True)
+    assert ctl.mode() == "music" and not config.load()["lights"]["a"]["enabled"]
+    assert ctl.view.until(lambda: ctl.music.active and ctl.music.state == "paused" and not ctl.music.light("a")[1])
+    assert card(ctl, "a")["status"] == "♪ Spotify pausado"
+    ctl.set_follow(True)
+    assert ctl.mode() == "video" and ctl.view.until(lambda: not ctl.music.active)
+
+
+def test_apagar_tira_do_video(ctl):
+    ctl._start_video()
+    ctl.view.until(lambda: ctl.runner.running)
+    ctl.toggle_power("a")
+    assert ctl.mode("a") == "fixed" and card(ctl, "a")["status"] == "Desligada"
+    assert ctl.view.until(lambda: ("a", "set_power", False) in ctl.log)
+
+
+def test_apagar_e_acender_todas(ctl):
+    ctl.toggle_all()
+    assert not ctl.any_on() and ctl.view.until(lambda: ("b", "set_power", False) in ctl.log)
+    ctl.toggle_all()
+    assert ctl.any_on() and ctl.view.until(lambda: ("b", "set_power", True) in ctl.log)
+
+
+def test_nenhuma_lampada_responde(ctl):
+    FakeBulb.offline = {"a", "b"}
+    ctl._start_video()
+    end = time.monotonic() + 5
+    while not ctl.failed and time.monotonic() < end:
+        time.sleep(0.01)
+    ctl.tick()
+    assert ctl.runner is None and "Não consegui falar" in ctl.view.alerts[0]
+
+
+def test_video_na_tela_manda_cor(ctl, monkeypatch):
+    import numpy as np
+    monkeypatch.setattr(runner, "find_target", lambda sources: (1, "Stremio", False))
+    monkeypatch.setattr(runner, "grab_window", lambda wid: np.tile(np.float32([1, 0, 0]), (90, 160, 1)))
+    ctl._start_video()
+    assert ctl.view.until(lambda: any(x[1] == "set_hsv" for x in ctl.log))
+    assert ctl.status().kind == "video" and "Stremio" in ctl.status().text
+    assert card(ctl, "a")["status"] == "▶ Stremio" and card(ctl, "a")["rgb"][0] == 1.0
+
+
+def test_renomear_comodo_e_posicao(ctl):
+    ctl.rename("  ")
+    ctl.rename(" Luminária ")
+    ctl.change_room("Escritório")
+    ctl.pick_position("left")
+    c = ctl.controls()
+    assert (c["name"], c["room"], c["position"]) == ("Luminária", "Escritório", "left")
+
+
+def test_busca_avisa_o_resultado(ctl):
+    ctl.search()
+    assert ctl.view.until(lambda: ctl.view.alerts)
+    assert "Na rede: Abajur" in ctl.view.alerts[0] and "Não responderam" in ctl.view.alerts[0]
+    assert card(ctl, "b")["status"] == "Sem resposta"
+
+
+def test_ajustes_sao_salvos(ctl):
+    ctl.set_speed("cinema")
+    ctl.set_brightness_mode("fixed")
+    ctl.set_source("fullscreen", True)
+    ctl.set_dark_off(False)
+    cfg = config.load()
+    assert (cfg["profile"], cfg["brightness_mode"], cfg["sources"]["fullscreen"], cfg["dark_off"]) == (
+        "cinema", "fixed", True, False)
+
+
+def test_sem_nada_configurado_oferece_o_login(monkeypatch, ctl):
+    config.save({**config.load(), "lights": {}})
+    config.save_cloud_devices([])
+    monkeypatch.setattr(discovery, "scan_tuya", lambda *a, **k: {})
+    c = controller.Controller(FakeView())
+    assert c.controls() is None and c.cards() == []
+    c.search(silent=True)
+    assert c.view.until(lambda: c.view.welcomed == 1)
