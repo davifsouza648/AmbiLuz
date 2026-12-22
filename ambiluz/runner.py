@@ -89,9 +89,12 @@ class AmbiRunner:
         if not self.active:
             self.stop()  # as que ainda estão tentando não devem ligar depois
             raise ConnectionError(next((l.error for l in todo if l.error), "Nenhuma lâmpada respondeu."))
-        self.running = True
-        self.thread = threading.Thread(target=self._loop, daemon=True)
-        self.thread.start()
+        with self.lights_lock:
+            if self.stopped:  # desligaram enquanto conectava
+                return
+            self.running = True
+            self.thread = threading.Thread(target=self._loop, daemon=True)
+            self.thread.start()
         threading.Thread(target=self._retry_loop, daemon=True).start()
 
     def _activate(self, l: LightRun):
