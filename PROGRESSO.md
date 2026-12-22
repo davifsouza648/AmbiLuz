@@ -2,7 +2,7 @@
 
 Legenda: `[x]` feito e testado · `[~]` feito, pendente de teste (motivo ao lado) · `[ ]` a fazer.
 
-**Agora:** Fase 4, branch `fase-4-spotify`. Fases 1 a 3 com o código pronto e testes manuais pendentes.
+**Agora:** Fase 5, branch `fase-5-interface`. Fases 1 a 4 com o código pronto e testes manuais pendentes.
 
 ## Ambiente (conferido em 2026-12-22)
 
@@ -30,8 +30,8 @@ Ambiente de desenvolvimento: `python3 -m venv --system-site-packages .venv`, dep
 | 3 | `position` e `size` do stream são do compositor, não pixels | Confirmado em 100% e 125% |
 | 3 | `restore_token` vale uma vez | Confirmado: vem um novo a cada `Start`, e o anterior é trocado |
 | 3 | Netflix sai preto na captura | pendente: precisa da sua conta |
-| 4 | Nome no D-Bus igual no Flatpak e no nativo | a fazer |
-| 4 | `node.dont-fallback` e `node.dont-reconnect` evitam o microfone | a fazer |
+| 4 | Nome no D-Bus igual no Flatpak e no nativo | Flatpak: `org.mpris.MediaPlayer2.spotify`, confirmado. Nativo: não instalado aqui |
+| 4 | `node.dont-fallback` e `node.dont-reconnect` evitam o microfone | Confirmado num PipeWire isolado com microfone falso. Sem elas, o `pw-record` se liga ao microfone quando o Spotify some e quando o serial não existe; com elas, encerra |
 
 ## Diferenças em relação ao plano
 
@@ -131,15 +131,25 @@ Decisões:
 
 ## Fase 4: Spotify no Nobara
 
-- [ ] 4.1 MPRIS
-- [ ] 4.2 Só o som do Spotify
-- [ ] 4.3 Canvas
+- [x] 4.1 MPRIS: testado com o Spotify Flatpak tocando
+- [x] 4.2 Só o som do Spotify: testado com o Spotify de verdade no headset e num PipeWire isolado
+- [~] 4.3 Canvas: usa a captura da Fase 3, só se já houver permissão. **Pendente:** permissão da tela
+
+Teste sem lâmpada: `.venv/bin/python -m ambiluz.platform.linux.check_music`
 
 Pronto quando:
 
-- [ ] Cores mudam com a capa e a luz pulsa, com caixa e com fone
-- [ ] Um vídeo tocando junto não interfere
-- [ ] Com o Spotify fechado, nenhuma ligação com o microfone
+- [~] Cores mudam com a capa e a luz pulsa, com caixa e com fone. Com o Spotify de verdade e uma lâmpada
+  simulada, funciona no headset. **Pendente:** ver na lâmpada, e com a caixa de som (HDMI)
+- [x] Um vídeo tocando junto não interfere (tons diferentes no PipeWire isolado: só o do Spotify chega)
+- [x] Com o Spotify fechado, nenhuma ligação com o microfone (o gravador encerra em menos de 1 s)
+
+Decisões:
+
+- O fim do `pw-record` conta como som parado há muito tempo: a captura recomeça na hora.
+- Spotify "tocando" em outro aparelho (Connect) não tem saída local: ele tenta de novo a cada 1 s.
+- Corrigida no `runner.py` uma corrida que já existia: desligar no instante em que a sincronização
+  começava podia deixar a thread rodando. Vale também para o Mac.
 
 ## Fase 5: interface e instalação
 
