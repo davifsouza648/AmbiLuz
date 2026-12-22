@@ -1,10 +1,12 @@
 # AmbiLuz
 
-Um app de barra de menus para Mac que deixa as lâmpadas RGB da casa da cor do que está passando na tela, como um Ambilight, ou faz elas seguirem a música do Spotify.
+Um app para Mac e Linux (Nobara e Fedora com KDE Plasma) que deixa as lâmpadas RGB da casa da cor do que está passando na tela, como um Ambilight, ou faz elas seguirem a música do Spotify.
 
 Funciona com lâmpadas **Tuya** (Elgin Smart, Smart Life, Positivo, Nova Digital e outras marcas que usam o app Smart Life) e **WiZ**. O app procura as lâmpadas na rede sozinho.
 
-## Instalação
+## Instalação no Mac
+
+Para o Linux, veja [Nobara e Fedora](#nobara-e-fedora).
 
 ```bash
 ./install.sh
@@ -33,6 +35,53 @@ Elas ficam em Ajustes do Sistema → Privacidade e Segurança.
 As chaves nunca vão para o git (estão no `.gitignore`).
 
 Para desinstalar, rode `./uninstall.sh`, ou `./uninstall.sh --tudo` para apagar também a configuração. Sem a pasta do projeto, basta apagar os itens da tabela.
+
+## Nobara e Fedora
+
+Precisa do KDE Plasma em Wayland, que é o padrão do Nobara. Em outros ambientes dá para controlar as lâmpadas e seguir o Spotify, mas não o vídeo.
+
+```bash
+./install-linux.sh
+```
+
+O script instala só na sua conta, sem `sudo`. Se faltar algum pacote do sistema (PyGObject, GStreamer ou PipeWire), ele mostra quais e pergunta antes de usar o `dnf`. Depois disso a pasta do projeto pode ser apagada.
+
+1. O AmbiLuz abre sozinho no fim; depois, use o menu de aplicativos ou o comando `ambiluz`. Um ícone de lâmpada fica na bandeja do sistema.
+2. Lâmpadas Tuya: clique em **Entrar com a conta Tuya…** e siga [os passos da chave local](#lâmpadas-tuya-a-chave-local). Lâmpadas WiZ aparecem sozinhas.
+3. Escolha uma lâmpada e ligue **Seguir o vídeo**. O Plasma pergunta qual tela compartilhar: escolha o monitor onde você vê vídeos e deixe marcada a opção de permitir a restauração, para ele não perguntar de novo.
+
+Fechar a janela não fecha o app: ele continua na bandeja. Para sair, use **Ajustes → Sair**. **Ajustes → Abrir ao iniciar o sistema** faz ele abrir junto com a sessão.
+
+### O que muda em relação ao Mac
+
+- Os controles ficam numa janela, em vez de um menu.
+- A captura é do monitor inteiro, pelo portal do sistema, e o app usa só o pedaço da janela do vídeo. Enquanto há um vídeo na tela, o Plasma mostra o aviso de tela compartilhada; ele some 15 s depois que o vídeo acaba. Um vídeo num monitor que você não compartilhou não é visto.
+- Se você negar a permissão ou encerrar o compartilhamento, a janela do AmbiLuz mostra o botão **Tentar de novo**.
+- Do Spotify, o app lê a música pelo D-Bus e o som pelo PipeWire, ligado só na saída do Spotify. O microfone nunca é usado. Serve para o Spotify nativo e o Flatpak.
+- Players reconhecidos: VLC, mpv, Haruna e Stremio. Navegadores: Firefox, Brave, Chrome e Chromium. Para ver com que nome o Plasma chama uma janela, rode `python -m ambiluz.platform.linux.windows` com o app aberto.
+
+### Onde ficam as coisas no Linux
+
+| O quê | Onde |
+|---|---|
+| App e bibliotecas | `~/.local/share/ambiluz/` |
+| Comando | `~/.local/bin/ambiluz` |
+| Atalho e ícone | `~/.local/share/applications/local.ambiluz.app.desktop` e `~/.local/share/icons/` |
+| Configuração e chaves | `~/.config/ambiluz/` |
+| Log | `~/.local/state/ambiluz/ambiluz.log` |
+| Abrir ao iniciar | `~/.config/autostart/local.ambiluz.app.desktop` |
+
+Quando uma atualização do Fedora troca a versão do Python, o app avisa e pede para rodar `ambiluz --reinstalar`. As lâmpadas e os ajustes continuam salvos.
+
+Para desinstalar, rode `./uninstall-linux.sh`, ou `./uninstall-linux.sh --tudo` para apagar também a configuração. Sem a pasta do projeto, há uma cópia em `~/.local/share/ambiluz/app/`.
+
+### Se algo não funcionar
+
+- **Nenhuma lâmpada na rede**: o firewall do Nobara já deixa passar as respostas. Em outra zona do firewalld, libere as portas UDP 6666, 6667 e 7000 (Tuya) e 38899 (WiZ).
+- **O vídeo não muda a cor**: com o vídeo tocando, rode `python -m ambiluz.platform.linux.check`. Ele mostra a janela escolhida, a cor e o uso de CPU, sem mexer nas lâmpadas.
+- **O Spotify não pulsa**: com uma música tocando, rode `python -m ambiluz.platform.linux.check_music`.
+
+Esses comandos rodam na pasta `~/.local/share/ambiluz/app`, com `../venv/bin/python` no lugar de `python`.
 
 ## Lâmpadas
 
@@ -132,6 +181,8 @@ O estado das lâmpadas é lido de novo cada vez que o menu abre, então uma muda
 
 ## Desenvolvimento
 
+No Linux, crie o ambiente com `python3 -m venv --system-site-packages .venv`, instale `requirements-linux.txt` e rode `app_linux.py`.
+
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-macos.txt
 .venv/bin/python app.py                                    # roda sem instalar
@@ -140,7 +191,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-macos.txt
 .venv/bin/pip install pytest && .venv/bin/python -m pytest # testes (não usam lâmpada nem a sua configuração)
 ```
 
-O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py`, o login por QR code em `ambiluz/cloud_qr.py`, o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py`, a captura do som em `ambiluz/audio.py`, a leitura do Spotify e das cores da capa em `ambiluz/spotify.py`, a reação à música em `ambiluz/music.py` e os cartões, a roda de cores, os brancos e as chaves do menu em `ambiluz/menuviews.py`.
+O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py`, o login por QR code em `ambiluz/cloud_qr.py`, o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py`, a captura do som em `ambiluz/audio.py`, a leitura do Spotify e das cores da capa em `ambiluz/spotify.py`, a reação à música em `ambiluz/music.py` e os cartões, a roda de cores, os brancos e as chaves do menu do Mac em `ambiluz/menuviews.py`. O que depende do sistema fica em `ambiluz/platform/`; as regras do app sem interface, em `ambiluz/controller.py` (por enquanto só o Linux usa); e a janela do Linux, em `ambiluz/ui_qt/`.
 
 ## Limitações
 
@@ -148,4 +199,5 @@ O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz
 - Janela minimizada ou em outra mesa (Space) não conta. Picture-in-picture também não.
 - Num vídeo em janela que fica parado por muito tempo (um slide, um podcast com imagem fixa), o app não acha o player. Em tela cheia funciona sempre.
 - Lâmpadas Wi-Fi aceitam poucos comandos por segundo. O app envia até 15 por segundo e suaviza a transição entre eles.
+- No Linux, só o KDE Plasma em Wayland tem a lista de janelas de que o vídeo precisa.
 - O suporte a WiZ ainda não foi testado com uma lâmpada de verdade.
