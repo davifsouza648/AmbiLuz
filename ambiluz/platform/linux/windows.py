@@ -7,16 +7,13 @@ from __future__ import annotations
 
 import atexit
 import json
-import os
-import tempfile
 import threading
-from pathlib import Path
 
 import numpy as np
-from gi.repository import Gio, GLib
 
 from ..common import Window
 from . import bus, capture
+from .kwin import Script
 
 # Nomes que o KWin dá às janelas (resourceClass em minúsculas) -> nome para mostrar.
 # Vistos na tela: firefox, brave-browser, com.stremio.stremio (Flatpak) e spotify (Flatpak).
@@ -35,7 +32,6 @@ IGNORE = {"plasmashell", "org.kde.konsole", "org.kde.dolphin", "org.kde.spectacl
 PLAYERS_HINT = "VLC, mpv, Haruna…"
 
 SCRIPT = "ambiluz-windows"
-KWIN, SCRIPTING = "org.kde.KWin", "org.kde.kwin.Scripting"
 PATH = "/local/ambiluz/app"
 XML = f"""<node><interface name="{bus.APP_ID}">
   <method name="WindowsChanged"><arg type="s" direction="in"/></method>
@@ -50,60 +46,29 @@ class WindowList:
     """Mantém a lista de janelas atualizada pelo script do KWin."""
 
     def __init__(self, script: str = SCRIPT):
-        self.script = script
         self.windows = []        # tudo o que aparece na tela, da frente para trás (com painéis)
         self.ready = threading.Event()
         self.registration = None
-        self.watch = None
         self.kwin = None         # endereço do KWin: só ele pode mandar a lista
-        self.error = None
+        self.script = Script(script, "kwin_windows.js", lambda: {"NAME": bus.session().get_unique_name()},
+                             self._kwin_up, self._kwin_down)
 
     def start(self):
         self.registration = bus.export(PATH, XML, {"WindowsChanged": self._changed})
-        # carrega agora e de novo se o KWin reiniciar
-        self.watch = bus.run(lambda: Gio.bus_watch_name_on_connection(
-            bus.session(), KWIN, Gio.BusNameWatcherFlags.NONE, self._kwin_up, self._kwin_down))
+        self.script.start()
 
     def stop(self):
-        if self.watch is None:
+        if self.registration is None:
             return
-        Gio.bus_unwatch_name(self.watch)
-        self.watch = None
-        try:
-            self._unload()
-        except GLib.Error:
-            pass
+        self.script.stop()
         bus.unexport(self.registration)
+        self.registration = None
 
-    def _kwin_down(self, conn, name):
+    def _kwin_down(self):
         self.windows, self.kwin = [], None
 
-    def _kwin_up(self, conn, name, owner):
+    def _kwin_up(self, owner):
         self.kwin = owner
-        try:
-            self._load()
-            self.error = None
-        except (GLib.Error, OSError) as e:
-            self.error = str(e)
-            print(f"[AmbiLuz] não consegui ler as janelas do KWin: {e}", flush=True)
-
-    def _unload(self):
-        bus.call(KWIN, "/Scripting", SCRIPTING, "unloadScript", GLib.Variant("(s)", (self.script,)))
-
-    def _load(self):
-        self._unload()   # pode ter sobrado de um AmbiLuz que não fechou direito
-        source = (Path(__file__).parent / "kwin_windows.js").read_text(encoding="utf-8")
-        fd, path = tempfile.mkstemp(prefix="ambiluz-", suffix=".js")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(source.replace("@NAME@", bus.session().get_unique_name()))
-            number, = bus.call(KWIN, "/Scripting", SCRIPTING, "loadScript",
-                               GLib.Variant("(ss)", (path, self.script))).unpack()
-            if number < 0:
-                raise OSError("o KWin recusou o script")
-            bus.call(KWIN, f"/Scripting/Script{number}", "org.kde.kwin.Script", "run")
-        finally:
-            os.unlink(path)
 
     def _changed(self, sender, data):
         if sender == self.kwin:

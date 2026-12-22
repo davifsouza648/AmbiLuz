@@ -1,4 +1,4 @@
-// Conta ao AmbiLuz quais janelas estão na tela. Carregado por windows.py.
+// Conta ao AmbiLuz quais janelas estão na tela. Carregado por windows.py, via kwin.py.
 // @NAME@ é trocado pelo endereço D-Bus do AmbiLuz antes de carregar.
 var timer = new QTimer();
 timer.singleShot = true;
