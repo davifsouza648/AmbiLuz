@@ -2,7 +2,7 @@
 
 Legenda: `[x]` feito e testado · `[~]` feito, pendente de teste (motivo ao lado) · `[ ]` a fazer.
 
-**Agora:** código das seis fases pronto, branch `painel-na-bandeja`. Faltam os testes com lâmpada, conta e tela de verdade.
+**Agora:** código das seis fases pronto, branch `presets`. Faltam os testes com lâmpada, conta e tela de verdade.
 
 ## Ambiente (conferido em 2026-12-22)
 
@@ -186,6 +186,12 @@ Decisões:
 - [ ] Teste de resistência (2 h, suspender, trocar de Wi-Fi, lâmpada no interruptor). **Pendente:** lâmpadas
 - [x] Versão 2.4 em `packaging/setup.py`
 
+## Depois do plano: presets
+
+- [x] 12 presets em movimento e a aba Presets no painel do Linux. Testados com lâmpadas simuladas
+- [ ] Ver na lâmpada: cores, suavidade e a Lareira. **Pendente:** lâmpadas
+- [ ] No menu do Mac. Não feito: o `app.py` ainda não usa o `controller.py`, e só dá para testar lá
+
 ## Para conferir no Mac
 
 Nada foi testado no Mac a partir do Nobara. A lista cresce a cada fase.
@@ -200,3 +206,4 @@ Nada foi testado no Mac a partir do Nobara. A lista cresce a cada fase.
 - [ ] Fases 3 a 5: vídeo em janela (o localizador do player e o `runner.py` mudaram um pouco), Spotify
   e a roda de cores (a conta foi para `wheel.py`; os pixels são idênticos aos de antes)
 - [ ] Fase 6: `./install.sh` gera a versão 2.4
+- [ ] Presets: Seguir o Spotify e piscar para identificar (o piscar mudou de lugar no `music.py`)

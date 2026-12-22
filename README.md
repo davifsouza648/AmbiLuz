@@ -163,6 +163,20 @@ O que está tocando é lido do app do Spotify por AppleScript, sem conta de dese
 
 Seguir o vídeo e seguir o Spotify são exclusivos: ligar um desliga o outro naquela lâmpada. Dá para ter uma lâmpada no vídeo e outra no Spotify ao mesmo tempo.
 
+### Presets: luzes em movimento (Linux)
+
+A aba **Presets** tem cenas que se mexem sozinhas, sem vídeo nem música:
+
+- **Quentes**: *Pôr do sol*, *Lareira* (treme como fogo), *Vela* e *Lava*.
+- **Frios e natureza**: *Oceano* (vai e vem como ondas), *Aurora*, *Floresta* e *Tempestade* (azul-escuro com relâmpagos).
+- **Coloridos**: *Arco-íris* (todas as cores, devagar), *Festa* (uma cor por segundo), *Neon* e *Algodão-doce*.
+
+Clique para ligar e clique de novo para desligar: a lâmpada volta para a luz escolhida em *Cor* ou *Branco*. O controle de brilho é o máximo do preset. Com o mesmo preset em mais de uma lâmpada, elas ficam um pouco defasadas, e a cor parece andar pelo cômodo. Cada lâmpada pode ter o seu.
+
+*Tempestade* tem clarões. Evite se alguém em casa for sensível a luz piscando.
+
+O computador manda as cores, então o movimento para quando o AmbiLuz fecha; ao abrir de novo, o preset volta. Para criar ou ajustar um, edite a lista em `ambiluz/presets.py`: a aba se monta sozinha.
+
 ## O menu: uma lâmpada de cada vez
 
 No topo do menu fica um cartão por lâmpada, como nos apps de celular: o ícone na cor em que ela está agora, o nome, o cômodo (vem do app Smart Life) e o que ela está fazendo (▶ YouTube, Esperando vídeo, Âmbar · 60%, Desligada…). O botão ⏻ do cartão acende ou apaga só aquela lâmpada.
@@ -191,7 +205,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-macos.txt
 .venv/bin/pip install pytest && .venv/bin/python -m pytest # testes (não usam lâmpada nem a sua configuração)
 ```
 
-O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py`, o login por QR code em `ambiluz/cloud_qr.py`, o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py`, a captura do som em `ambiluz/audio.py`, a leitura do Spotify e das cores da capa em `ambiluz/spotify.py`, a reação à música em `ambiluz/music.py` e os cartões, a roda de cores, os brancos e as chaves do menu do Mac em `ambiluz/menuviews.py`. O que depende do sistema fica em `ambiluz/platform/`; as regras do app sem interface, em `ambiluz/controller.py` (por enquanto só o Linux usa); e o painel do Linux, em `ambiluz/ui_qt/`.
+O código do motor de cor está em `ambiluz/engine.py`, a descoberta em `ambiluz/discovery.py`, o login por QR code em `ambiluz/cloud_qr.py`, o controle das lâmpadas em `ambiluz/bulb.py` (Tuya) e `ambiluz/wiz.py`, a luz fixa de cada lâmpada em `ambiluz/manual.py`, a captura do som em `ambiluz/audio.py`, a leitura do Spotify e das cores da capa em `ambiluz/spotify.py`, a reação à música em `ambiluz/music.py`, os presets em `ambiluz/presets.py` e os cartões, a roda de cores, os brancos e as chaves do menu do Mac em `ambiluz/menuviews.py`. O que depende do sistema fica em `ambiluz/platform/`; as regras do app sem interface, em `ambiluz/controller.py` (por enquanto só o Linux usa); e o painel do Linux, em `ambiluz/ui_qt/`.
 
 ## Limitações
 
