@@ -2,7 +2,7 @@
 
 Legenda: `[x]` feito e testado · `[~]` feito, pendente de teste (motivo ao lado) · `[ ]` a fazer.
 
-**Agora:** Fase 5, branch `fase-5-interface`. Fases 1 a 4 com o código pronto e testes manuais pendentes.
+**Agora:** código das seis fases pronto, branch `fase-6-fechamento`. Faltam os testes com lâmpada, conta e tela de verdade.
 
 ## Ambiente (conferido em 2026-12-22)
 
@@ -114,11 +114,14 @@ Pronto quando:
 
 - [~] YouTube em janela e em tela cheia, VLC e Stremio mudam a cor. **Pendente:** permissão e lâmpadas.
   Já visto: o alvo certo é escolhido com Firefox, Brave e Stremio de verdade
-- [~] Corte de cena sem atraso perceptível. **Pendente:** olhar a lâmpada
-- [~] Pausar por 20 s devolve a luz anterior. **Pendente:** lâmpada (a regra tem teste automático)
+- [~] Corte de cena sem atraso perceptível. Firefox na sessão virtual, em janela e em tela cheia: os 5 cortes
+  viraram comando de 133 a 273 ms depois. A maior parte é da página, que sem GPU desenha 9 quadros/s.
+  **Pendente:** olhar a lâmpada
+- [~] Pausar por 20 s devolve a luz anterior. Visto na sessão virtual, com lâmpada simulada. **Pendente:** lâmpada
 - [~] Reiniciar o app não pede permissão de novo. **Pendente:** a sua sessão
-- [~] CPU em 1080p medida (meta: menos de 15% de um núcleo). **Pendente:** a sua sessão. O pipeline
-  sozinho gastou de 1% a 2% na sessão virtual, com 1080p a 60 quadros/s
+- [~] CPU em 1080p (meta: menos de 15% de um núcleo). **16% na sessão virtual, um pouco acima da meta**, com o
+  Firefox disputando os núcleos. **Pendente:** medir na sua sessão. Se continuar acima, dá para acelerar
+  o `engine.py` sem mudar o resultado, mas isso precisa do seu ok
 - [~] Netflix no Firefox e no Chrome. **Pendente:** precisa da sua conta
 
 Decisões:
@@ -153,20 +156,31 @@ Decisões:
 
 ## Fase 5: interface e instalação
 
-- [ ] 5.1 Interface em PySide6
-- [ ] 5.2 Instalação
+- [x] 5.1 Interface em PySide6 (`ambiluz/ui_qt/`, `app_linux.py`). Conferida na sessão virtual em tema
+  claro e escuro; segunda instância, `--sair`, SIGTERM, SIGINT e reabrir depois de `kill -9`
+- [x] 5.2 `install-linux.sh`, `uninstall-linux.sh`, atalho e início automático. Testados numa conta limpa
+  isolada, com espaço e acento no caminho; reinstalar com o app aberto; Python trocado
 
 Pronto quando:
 
-- [ ] Conta limpa: instalar, QR e "Seguir o vídeo" só com o README
-- [ ] Depois de reiniciar o PC, o app abre e as lâmpadas voltam ao modo anterior
+- [~] Conta limpa: instalar funciona. **Pendente:** QR e "Seguir o vídeo" com a sua conta e lâmpadas
+- [~] Depois de reiniciar o PC, o app abre e as lâmpadas voltam ao modo anterior. **Pendente:** reiniciar.
+  O arquivo de início automático tem teste, e o controlador religa vídeo e Spotify ao abrir
+- [~] Ícone na bandeja. **Pendente:** a sessão virtual não tem painel; os desenhos foram conferidos
+
+Decisões:
+
+- PySide6 vem do pip (a versão do app não depende da do sistema). O estilo é o Fusion com as cores do Plasma.
+- Fechar a janela esconde; sem bandeja, fechar sai do app.
+- O atalho usa o Python do sistema num venv; se a versão mudar, avisa e pede `ambiluz --reinstalar`.
+- Um login feito durante uma busca na rede entra na fila em vez de se perder.
 
 ## Fase 6: fechamento
 
-- [ ] Opcional: `app.py` do Mac no `controller.py`
-- [ ] CI no GitHub Actions
-- [ ] Teste de resistência
-- [ ] Versão em `packaging/setup.py`
+- [ ] Opcional: `app.py` do Mac no `controller.py`. Não feito: só dá para testar no Mac
+- [~] CI em `.github/workflows/testes.yml`. **Pendente:** só roda depois de um push
+- [ ] Teste de resistência (2 h, suspender, trocar de Wi-Fi, lâmpada no interruptor). **Pendente:** lâmpadas
+- [x] Versão 2.4 em `packaging/setup.py`
 
 ## Para conferir no Mac
 
