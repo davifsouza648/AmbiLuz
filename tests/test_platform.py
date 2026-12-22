@@ -10,7 +10,7 @@ from ambiluz import platform
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "ambiluz"
-CONTRACT = {"windows": {"list_windows", "grab_window", "app_label", "PLAYERS", "BROWSERS", "STREMIO", "SPOTIFY",
+CONTRACT = {"windows": {"list_windows", "grab_window", "covered", "capture_state", "can_grab", "prepare_capture", "app_label", "PLAYERS", "BROWSERS", "STREMIO", "SPOTIFY",
                         "IGNORE", "PLAYERS_HINT"},
             "audio": {"AppAudio"},
             "spotify": {"APP", "now_playing", "download", "decode_image"}}

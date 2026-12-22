@@ -15,6 +15,7 @@ from .platform import backend
 
 _win = backend("windows")
 list_windows, grab_window, app_label = _win.list_windows, _win.grab_window, _win.app_label
+covered, capture_state, prepare_capture = _win.covered, _win.capture_state, _win.prepare_capture
 PLAYERS, BROWSERS, STREMIO, IGNORE = _win.PLAYERS, _win.BROWSERS, _win.STREMIO, _win.IGNORE
 
 MIN_W, MIN_H = 400, 300
@@ -124,6 +125,12 @@ class VideoRegion:
             return None
         y0, y1, x0, x1 = self.box
         return rgb[y0:y1, x0:x1]
+
+    def relative_box(self):
+        """O player dentro da janela: (x0, y0, x1, y1), de 0 a 1."""
+        h, w = self.prev.shape[:2]
+        y0, y1, x0, x1 = self.box
+        return x0 / w, y0 / h, x1 / w, y1 / h
 
     def _find_box(self, hot):
         h, w = hot.shape

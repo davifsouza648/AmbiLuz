@@ -48,6 +48,22 @@ def list_windows() -> list[Window]:
     return out
 
 
+def covered(window_id: int, box=(0.0, 0.0, 1.0, 1.0)) -> float:
+    return 0.0   # a captura é só da janela: o que está por cima não aparece
+
+
+def capture_state() -> str:
+    return "ok"
+
+
+def can_grab() -> bool:
+    return True
+
+
+def prepare_capture(retry=False):
+    pass         # o macOS pergunta sozinho na primeira captura
+
+
 def grab_window(window_id: int, target_w: int = 160) -> np.ndarray | None:
     """Captura a janela -> RGB float (h,w,3) pequeno."""
     img = Q.CGWindowListCreateImage(Q.CGRectNull, Q.kCGWindowListOptionIncludingWindow, window_id,

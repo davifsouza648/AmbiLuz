@@ -8,7 +8,7 @@ import threading
 import time
 
 from .bulb import BulbSender, make_light
-from .capture import DRM_SITES, VideoRegion, find_target, grab_window
+from .capture import DRM_SITES, VideoRegion, covered, find_target, grab_window
 from .engine import PROFILES, LightChannel, SceneAnalyzer
 
 # Cena escura: apaga abaixo de DARK_OFF por DARK_DELAY s; reacende acima de DARK_ON.
@@ -261,6 +261,8 @@ class AmbiRunner:
                         self.region.reset()
                         self.region_wid = target[0]
                     rgb = self.region.crop(rgb, t0)
+                    if rgb is not None and covered(target[0], self.region.relative_box()) > 0.5:
+                        rgb = None  # outra janela tapou o player
                 if rgb is not None:
                     last_seen = t0
                     if self.watching != target[1]:
