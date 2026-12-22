@@ -1,17 +1,33 @@
-"""Configuração do AmbiLuz, guardada em ~/Library/Application Support/AmbiLuz."""
+"""Configuração do AmbiLuz, guardada fora do app, para sobreviver a reinstalações:
+~/Library/Application Support/AmbiLuz no macOS e ~/.config/ambiluz no Linux."""
 import copy
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 
-# Dados do usuário ficam fora do app, para sobreviverem a reinstalações.
-DATA_DIR = Path(os.environ.get("AMBILUZ_DATA") or Path.home() / "Library/Application Support/AmbiLuz")
+
+def default_paths(system=sys.platform, env=os.environ, home=None):
+    """(pasta dos dados, arquivo de log) deste sistema. AMBILUZ_DATA troca a pasta dos dados."""
+    home = home or Path.home()
+
+    def xdg(var, default):  # a especificação manda ignorar caminhos relativos
+        value = env.get(var, "")
+        return Path(value) if value.startswith("/") else home / default
+    if system == "darwin":
+        data, log = home / "Library/Application Support/AmbiLuz", home / "Library/Logs/AmbiLuz.log"
+    else:
+        data = xdg("XDG_CONFIG_HOME", ".config") / "ambiluz"
+        log = xdg("XDG_STATE_HOME", ".local/state") / "ambiluz/ambiluz.log"
+    return Path(env.get("AMBILUZ_DATA") or data), log
+
+
+DATA_DIR, LOG_PATH = default_paths()
 CONFIG_PATH = DATA_DIR / "config.json"
 DEVICES_PATH = DATA_DIR / "devices.json"   # lista da nuvem Tuya (tem as chaves locais)
 CLOUD_PATH = DATA_DIR / "tinytuya.json"    # Access ID/Secret do projeto Tuya (método antigo)
 SESSION_PATH = DATA_DIR / "tuya_session.json"  # login por QR code (tem os tokens da conta)
-LOG_PATH = Path.home() / "Library/Logs/AmbiLuz.log"
 
 POSITIONS = {
     "full": "Tela inteira (cor principal)",

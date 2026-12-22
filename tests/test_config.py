@@ -1,4 +1,5 @@
 import stat
+from pathlib import Path
 
 from ambiluz import config
 
@@ -38,3 +39,15 @@ def test_token_renovado_so_na_mesma_sessao():
 def test_token_renovado_nao_recria_sessao_apagada():
     config.update_session_token("t1", SESSION["token"])
     assert not config.SESSION_PATH.exists()
+
+
+def test_pastas_de_cada_sistema():
+    home = Path("/casa/ana")
+    assert config.default_paths("darwin", {}, home) == (
+        home / "Library/Application Support/AmbiLuz", home / "Library/Logs/AmbiLuz.log")
+    assert config.default_paths("linux", {}, home) == (
+        home / ".config/ambiluz", home / ".local/state/ambiluz/ambiluz.log")
+    env = {"XDG_CONFIG_HOME": "/cfg", "XDG_STATE_HOME": "relativo"}
+    assert config.default_paths("linux", env, home) == (
+        Path("/cfg/ambiluz"), home / ".local/state/ambiluz/ambiluz.log")
+    assert config.default_paths("linux", {"AMBILUZ_DATA": "/tmp/x"}, home)[0] == Path("/tmp/x")
