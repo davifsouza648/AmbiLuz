@@ -13,7 +13,7 @@ PKG = ROOT / "ambiluz"
 CONTRACT = {"windows": {"list_windows", "grab_window", "covered", "capture_state", "can_grab", "prepare_capture", "app_label", "PLAYERS", "BROWSERS", "STREMIO", "SPOTIFY",
                         "IGNORE", "PLAYERS_HINT"},
             "audio": {"AppAudio"},
-            "spotify": {"APP", "now_playing", "download", "decode_image"}}
+            "spotify": {"APP", "now_playing", "wait_change", "download", "decode_image"}}
 
 
 def names(path):

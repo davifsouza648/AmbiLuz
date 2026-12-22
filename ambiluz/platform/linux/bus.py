@@ -76,9 +76,9 @@ def session() -> Gio.DBusConnection:
     return _connection
 
 
-def call(name, path, iface, method, args=None, timeout_ms=5000):
+def call(name, path, iface, method, args=None, timeout_ms=5000, flags=Gio.DBusCallFlags.NONE):
     """Chamada síncrona; devolve a tupla de resposta."""
-    return session().call_sync(name, path, iface, method, args, None, Gio.DBusCallFlags.NONE, timeout_ms, None)
+    return session().call_sync(name, path, iface, method, args, None, flags, timeout_ms, None)
 
 
 def error_name(e: GLib.Error) -> str:

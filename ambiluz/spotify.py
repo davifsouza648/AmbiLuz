@@ -22,7 +22,7 @@ from collections import deque
 
 import numpy as np
 
-from .capture import VideoRegion, grab_window, list_windows
+from .capture import VideoRegion, can_grab, grab_window, list_windows
 from .engine import rgb_to_hsv_arrays, thumbnail
 from .platform import backend
 from .platform.common import Track
@@ -40,7 +40,7 @@ CANVAS_FRESH = 3.0   # s até a paleta do Canvas valer como atual
 
 
 class SpotifyWatcher(threading.Thread):
-    """Pergunta ao Spotify a cada segundo. state: playing | paused | stopped | closed | denied."""
+    """Pergunta ao Spotify a cada segundo, ou assim que ele avisa uma mudança. state: playing | paused | stopped | closed | denied."""
 
     def __init__(self):
         super().__init__(daemon=True)
@@ -63,7 +63,7 @@ class SpotifyWatcher(threading.Thread):
                 self._poll()
             except Exception as e:
                 print(f"[AmbiLuz] Spotify: {e!r}", flush=True)
-            time.sleep(max(0.1, POLL - (time.monotonic() - t0)))
+            _app.wait_change(max(0.1, POLL - (time.monotonic() - t0)))
 
     def _poll(self):
         state, track = _app.now_playing()
@@ -123,7 +123,10 @@ def palette(px: np.ndarray) -> list:
 
 
 def _spotify_window():
-    """A janela principal do Spotify na tela (id), ou None."""
+    """A janela principal do Spotify na tela (id), ou None. Sem permissão para ver a tela, também
+    None: o Canvas não é motivo para pedi-la, a capa do álbum serve."""
+    if not can_grab():
+        return None
     found = [w for w in list_windows() if w.app in SPOTIFY and w.w >= 400 and w.h >= 300]
     return max(found, key=lambda w: w.w * w.h).id if found else None
 

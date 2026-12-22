@@ -12,6 +12,7 @@ windows  list_windows() -> [Window], da frente para trás
 audio    AppAudio(app), uma ambiluz.audio.AudioBuffer com start() e stop()
 spotify  APP: o app para AppAudio
          now_playing() -> (state, Track ou None); state None = sem resposta, vale o anterior
+         wait_change(timeout): espera uma mudança, se o sistema avisar; senão, só o tempo
          download(url) -> bytes; decode_image(data, size) -> RGB float32 (size, size, 3)
 """
 import importlib

@@ -5,6 +5,7 @@ Nunca abre o Spotify: só pergunta quando ele já está aberto."""
 from __future__ import annotations
 
 import subprocess
+import time
 
 import numpy as np
 
@@ -38,6 +39,10 @@ def now_playing():
         return (parts[0] if parts[0] in ("stopped", "closed") else "stopped"), None
     state, tid, name, artist, art = parts[:5]
     return (state if state in ("playing", "paused") else "stopped"), Track(tid, name, artist, art)
+
+
+def wait_change(timeout: float):
+    time.sleep(timeout)   # o AppleScript não avisa quando a música muda
 
 
 def download(url):

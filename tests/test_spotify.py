@@ -67,7 +67,10 @@ def test_troca_de_faixa_e_estados(app):
 
 def test_janela_do_spotify_e_a_maior(monkeypatch):
     monkeypatch.setattr(spotify, "SPOTIFY", {"spotify"})
+    monkeypatch.setattr(spotify, "can_grab", lambda: True)
     monkeypatch.setattr(spotify, "list_windows", lambda: [
         Window(1, "spotify", "", 0, 0, 500, 400), Window(2, "spotify", "", 0, 0, 900, 700),
         Window(3, "outro", "", 0, 0, 1920, 1080), Window(4, "spotify", "", 0, 0, 2000, 100)])
     assert spotify._spotify_window() == 2
+    monkeypatch.setattr(spotify, "can_grab", lambda: False)   # sem permissão da tela: só a capa
+    assert spotify._spotify_window() is None

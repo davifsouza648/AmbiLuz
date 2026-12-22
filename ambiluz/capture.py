@@ -15,7 +15,8 @@ from .platform import backend
 
 _win = backend("windows")
 list_windows, grab_window, app_label = _win.list_windows, _win.grab_window, _win.app_label
-covered, capture_state, prepare_capture = _win.covered, _win.capture_state, _win.prepare_capture
+covered, can_grab = _win.covered, _win.can_grab
+capture_state, prepare_capture = _win.capture_state, _win.prepare_capture
 PLAYERS, BROWSERS, STREMIO, IGNORE = _win.PLAYERS, _win.BROWSERS, _win.STREMIO, _win.IGNORE
 
 MIN_W, MIN_H = 400, 300
